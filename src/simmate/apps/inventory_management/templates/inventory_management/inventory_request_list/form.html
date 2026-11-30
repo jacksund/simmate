@@ -8,7 +8,11 @@
             <div class="col-md-6">
                 {% htmx_text_input name="title" placeholder="e.g. Round 3 targets or Sigma order" max_length=100 %}
             </div>
-            <div class="col-md-6">{% htmx_selectbox name="project_id" label="Project" options=component.project_options %}</div>
+            {% if component.component_type == "create" and component.sponsor_project_id_options %}
+                <div class="col-md-6">
+                    {% htmx_selectbox name="sponsor_project_id" label="Sponsor" placeholder="(optional) the project paying for these" help_text="Covers 100% of each request. Shares, limits, and other sponsors can be set later." %}
+                </div>
+            {% endif %}
         </div>
         <div class="row">
             <div class="col-12">
@@ -38,9 +42,7 @@
                 <div class="row">
                     <div class="col-md-4">{% htmx_selectbox name="fulfillment_type" label="Fulfillment Type" %}</div>
                     <div class="col-md-4">{% htmx_selectbox name="priority" %}</div>
-                    <div class="col-md-2">
-                        {% htmx_number_input name="amount" label="Amount" placeholder="(optional) e.g. 50" %}
-                    </div>
+                    <div class="col-md-2">{% htmx_number_input name="amount" label="Amount" placeholder="(optional) e.g. 50" %}</div>
                     <div class="col-md-2">{% htmx_selectbox name="amount_units" label="Units" %}</div>
                 </div>
                 <div class="row">
@@ -77,7 +79,8 @@
                     </div>
                     <div class="col-md-6">
                         <div class="my-2">
-                            <label class="form-label" for="{{ component.component_id }}-paste_text">Or Paste Items</label>
+                            <label class="form-label"
+                                   for="{{ component.component_id }}-paste_text">Or Paste Items</label>
                             <textarea id="{{ component.component_id }}-paste_text"
                                       name="paste_text"
                                       class="form-control font-monospace"

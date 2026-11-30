@@ -30,6 +30,10 @@ class InventoryRequest(StatusTracking):
 
     Requests made together (e.g. 40 targets for one project) can be grouped
     into an `InventoryRequestList` (see `request_list`).
+
+    The projects that pay for a request are linked from the project management
+    app (see its `Sponsorship` table), which is available here via
+    `sponsorships` when that app is installed. This app never imports it.
     """
 
     class Meta:
@@ -205,17 +209,6 @@ class InventoryRequest(StatusTracking):
     """
     # TODO: set this automatically when a matching batch is registered
 
-    project = table_column.ForeignKey(
-        "project_management.Project",
-        on_delete=table_column.SET_NULL,
-        related_name="inventory_requests",
-        blank=True,
-        null=True,
-    )
-    """
-    The project that the material is for, if any.
-    """
-
     request_list = table_column.ForeignKey(
         "InventoryRequestList",
         on_delete=table_column.SET_NULL,
@@ -226,7 +219,7 @@ class InventoryRequest(StatusTracking):
     """
     The list that this request was submitted with, if any (e.g. "RL-12").
     Single requests (e.g. from a substance's "Request More" button) don't need
-    one. Values shared by a list's requests (e.g. `project`) were copied onto
+    one. Values shared by a list's requests (e.g. `priority`) were copied onto
     each request when the list was made, so each request can still be edited
     on its own.
     """
@@ -278,7 +271,6 @@ class InventoryRequest(StatusTracking):
         return cls.objects.select_related(
             "substance",
             "mixture",
-            "project",
             "submitted_by",
             "requested_by",
             "assigned_to",
@@ -347,11 +339,12 @@ class InventoryRequest(StatusTracking):
                 mixture_items[item] = upper
             else:
                 try:
-                    info["inchi_key"] = ToolkitMolecule.from_smiles(item).to_inchi_key()
+                    inchi_key = ToolkitMolecule.from_smiles(item).to_inchi_key()
                 except Exception:
-                    pass
-                if info["inchi_key"]:
+                    inchi_key = None  # not a readable SMILES
+                if inchi_key:
                     info["kind"] = "smiles"
+                    info["inchi_key"] = inchi_key
                 else:
                     info["error"] = "is not a substance ID, mixture ID, or SMILES"
 

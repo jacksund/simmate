@@ -2,16 +2,17 @@ from collections import Counter
 from itertools import zip_longest
 
 from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.db.models import Count
 
-from simmate.apps.project_management.components.mixins import ProjectInput
 from simmate.website.data_explorer.components import TableComponent
 from simmate.website.htmx.components import UserInput
 
 from ..models import InventoryRequest, InventoryRequestList
+from .sponsor import SponsorInput
 
 
-class InventoryRequestListComponent(TableComponent, UserInput, ProjectInput):
+class InventoryRequestListComponent(TableComponent, UserInput, SponsorInput):
     table = InventoryRequestList
 
     display_name = "Inventory Request Lists"
@@ -58,9 +59,6 @@ class InventoryRequestListComponent(TableComponent, UserInput, ProjectInput):
     def get_extra_entry_context(
         cls, request, table_entry: InventoryRequestList
     ) -> dict:
-        # the entry page loads the row without `get_web_queryset`, so it is
-        # reloaded with its counts and status (and replaces the given entry)
-        table_entry = InventoryRequestList.get_web_queryset().get(id=table_entry.id)
         status_counts = (
             InventoryRequest.objects.filter(request_list=table_entry)
             .values("status")
@@ -74,7 +72,6 @@ class InventoryRequestListComponent(TableComponent, UserInput, ProjectInput):
             .order_by("id")[:limit]
         )
         return {
-            "table_entry": table_entry,
             "status_counts": list(status_counts),
             "inventory_requests": inventory_requests,
             "inventory_requests__truncated": table_entry.num_requests > limit,
@@ -166,9 +163,7 @@ class InventoryRequestListComponent(TableComponent, UserInput, ProjectInput):
         Replaces all rows of the table.
         """
         for column in self.row_columns:
-            self.form_data[f"row__{column}"] = [
-                row.get(column) or "" for row in rows
-            ]
+            self.form_data[f"row__{column}"] = [row.get(column) or "" for row in rows]
 
     @property
     def shared_values(self) -> dict:
@@ -329,15 +324,22 @@ class InventoryRequestListComponent(TableComponent, UserInput, ProjectInput):
             raise Exception(
                 "This list was already saved. You might have a race condition."
             )
-        self.table_entry = InventoryRequestList.create_with_requests(
-            title=self.form_data.get("title"),
-            rows=self.rows,
-            shared=self.shared_values,
-            description=self.form_data.get("description"),
-            submitted_by=self.request.user,
-            allow_warnings=self.is_warnings_confirmed,
-            resolved=self.resolved_items,
-        )
+        # a sponsorship (if given) is saved for every request along with the
+        # list (all or nothing)
+        with transaction.atomic():
+            self.table_entry = InventoryRequestList.create_with_requests(
+                title=self.form_data.get("title"),
+                rows=self.rows,
+                shared=self.shared_values,
+                description=self.form_data.get("description"),
+                submitted_by=self.request.user,
+                allow_warnings=self.is_warnings_confirmed,
+                resolved=self.resolved_items,
+            )
+            # (this query only runs if a sponsor was given)
+            self.sponsor_requests(
+                self.table_entry.requests.values_list("id", flat=True)
+            )
         self._db_save_completed = True
 
     def submit_form(self):
@@ -369,14 +371,8 @@ class InventoryRequestListComponent(TableComponent, UserInput, ProjectInput):
     mount_for_update_columns = [
         "title",
         "description",
-        "project_id",
     ]
 
     def check_form_for_update(self):
         # the create checks are only for making new lists
         self.check_required_inputs()
-
-    def save_to_db_for_update(self):
-        # The default repeats `save_to_db_for_create`, which makes a new list
-        # here. Updates only save the list itself.
-        super().save_to_db_for_create()

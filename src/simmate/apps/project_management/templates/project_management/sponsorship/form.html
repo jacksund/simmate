@@ -1,0 +1,38 @@
+{% extends "htmx/form_base.html" %}
+{% block form %}
+    {% if component.component_type == "create" %}
+        <div class="container mt-4 border border-3 border-secondary rounded py-2">
+            <h3>
+                <span class="badge bg-secondary">1. What to Sponsor</span>
+            </h3>
+            <p class="text-muted small mb-1">Give a single request, or a request list to sponsor every request in it.</p>
+            <div class="row">
+                <div class="col-md-4">{% htmx_selectbox name="project_id" label="Project" options=component.project_options %}</div>
+                <div class="col-md-4">
+                    {% htmx_text_input name="inventory_request_id" label="Inventory Request ID" placeholder="e.g. REQ-123" %}
+                </div>
+                <div class="col-md-4">{% htmx_selectbox name="request_list_id" label="Request List" %}</div>
+            </div>
+        </div>
+    {% endif %}
+    <div class="container mt-4 border border-3 border-secondary rounded py-2">
+        <h3>
+            <span class="badge bg-secondary">{% if component.component_type == "create" %}2.{% else %}1.{% endif %} Amount</span>
+        </h3>
+        <p class="text-muted small mb-1">The sponsors of a request can cover 100% of its cost in total.</p>
+        <div class="row">
+            <div class="col-md-4">
+                {% htmx_number_input name="percent" label="Percent of Cost" minimum=0 maximum=100 placeholder="e.g. 50" %}
+            </div>
+            <div class="col-md-4">
+                {% htmx_number_input name="max_cost" label="Max Cost (USD)" minimum=0 placeholder="(optional) no limit" %}
+            </div>
+        </div>
+        <div class="row">
+            <div class="col-sm">
+                {% htmx_text_area name="comments" placeholder="(optional) e.g. a budget code or why the project is paying" %}
+            </div>
+        </div>
+    </div>
+    {% include "data_explorer/dynamic_submit_button.html" %}
+{% endblock %}

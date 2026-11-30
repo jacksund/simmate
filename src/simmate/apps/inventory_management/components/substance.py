@@ -1,5 +1,6 @@
 from itertools import pairwise
 
+from django.apps import apps
 from django.db.models import Count, F, Prefetch
 
 from simmate.toolkit import Molecule as ToolkitMolecule
@@ -142,10 +143,15 @@ class SubstanceComponent(TableComponent, MoleculeInput, StructureInput):
                 if other.substance_id != table_entry.id
             ]
 
-        # the leaderboards where this substance is a candidate
-        candidates = table_entry.project_candidates.select_related(
-            "leaderboard"
-        ).order_by("leaderboard__name")
+        # The leaderboards where this substance is a candidate, which are only
+        # linked when the project management app is installed (None hides them)
+        candidates = None
+        if apps.is_installed("simmate.apps.project_management"):
+            candidates = list(
+                table_entry.project_candidates.select_related("leaderboard").order_by(
+                    "leaderboard__name"
+                )
+            )
 
         # requests for more of this substance (e.g. targets, remakes, & orders)
         inventory_requests = InventoryRequest.get_web_queryset().filter(
@@ -185,7 +191,7 @@ class SubstanceComponent(TableComponent, MoleculeInput, StructureInput):
             "mixtures__truncated": mixtures__count > limit,
             "related__count": related_substances__count + mixtures__count,
             "candidates": candidates,
-            "candidates__count": candidates.count(),
+            "candidates__count": len(candidates) if candidates is not None else 0,
             "inventory_requests": inventory_requests.order_by("-created_at", "-id")[
                 :limit
             ],

@@ -174,7 +174,7 @@ def test_check_rows():
     _, errors, _ = InventoryRequestList.check_rows(too_many)
     assert "at most" in errors[-1]
 
-    # shared users and projects must exist
+    # shared users must exist
     _, errors, _ = InventoryRequestList.check_rows(
         [dict(item="CCO")], dict(requested_by_id=123456)
     )
@@ -332,7 +332,9 @@ def get_component_from_page(content: str, component_class) -> HtmxComponent:
     """
     Gives the component of the given class that was rendered on a page.
     """
-    for component_id in re.findall(r'<div id="([^"]+)" style="overflow-anchor', content):
+    for component_id in re.findall(
+        r'<div id="([^"]+)" style="overflow-anchor', content
+    ):
         component = HtmxComponent.from_cache(component_id)
         if isinstance(component, component_class):
             return component

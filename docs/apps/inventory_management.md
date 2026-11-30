@@ -66,17 +66,23 @@ Every change to a request is saved to its history, which is used to find how lon
 
 To make a single request, click "Request More" in the "Requests" tab of a substance or mixture page. To request many items at once, make a request list (see below).
 
+### Sponsors
+
+When the `project_management` app is installed, projects can pay for requests through its `Sponsorship` table. Each sponsorship covers a percent of a request's cost, optionally limited to a max cost in USD. A request can have many sponsors, as long as their percents add up to 100 or less.
+
+The request and request list forms have an optional "Sponsor" field, which adds that project as a 100% sponsor of each new request. Sponsors are listed on each request's page, where more can be added (see the [Project Management](project_management.md) app). This app never imports the project management app, so it works without it.
+
 --------------------------------------------------------------------------------
 
 ## Request Lists
 
-Requests are often made in groups, such as a round of 40 targets for a project or a batch of items to order from one supplier. The `InventoryRequestList` table keeps these together. Each list (e.g. "RL-12") has a title, description, and project, and its requests link back to it through their `request_list` column.
+Requests are often made in groups, such as a round of 40 targets for a project or a batch of items to order from one supplier. The `InventoryRequestList` table keeps these together. Each list (e.g. "RL-12") has a title and description, and its requests link back to it through their `request_list` column.
 
 ### Making a List
 
 Go to `/data/InventoryRequestList/new/` (or click "New List" on the Inventory Request Lists table). The form has three parts:
 
-1. **List Info:** the title, description, and project.
+1. **List Info:** the title, description, and an optional sponsor (see [Sponsors](#sponsors) above).
 2. **Shared Values:** values for every request in the list, such as the requester, priority, fulfillment type, and supplier.
 3. **Items:** one row per request. Rows can be loaded from a CSV or Excel (`.xlsx`) file, pasted as text, or added by hand. Every row can be edited before the list is saved.
 
@@ -99,7 +105,7 @@ Files must have a header row. Only the `item` column is required, and the other 
 
 Headers are matched ignoring case, spaces, and punctuation (e.g. "Amount Units" works). A template with these columns can be downloaded from the form. Pasted text can be cells copied from Excel, or one item per line with an optional amount and units (e.g. `BCD-012-3456, 50, mg`).
 
-Any cell that is left blank uses the shared value of that column. A row can give its own value, but can't clear a shared value. The requester, assignee, and project are only set for the whole list.
+Any cell that is left blank uses the shared value of that column. A row can give its own value, but can't clear a shared value. The requester, assignee, and sponsor are only set for the whole list.
 
 ### Checks Before Saving
 

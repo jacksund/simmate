@@ -947,11 +947,6 @@ class ContainerComponent(
         # the create checks are only for registering new containers
         self.check_required_inputs()
 
-    def save_to_db_for_update(self):
-        # The default repeats `save_to_db_for_create`, which also registers
-        # new batches here. Updates only save the container.
-        super().save_to_db_for_create()
-
     # -------------------------------------------------------------------------
 
     # ENTRY VIEW

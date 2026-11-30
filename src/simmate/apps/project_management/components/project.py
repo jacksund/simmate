@@ -5,7 +5,7 @@ from django.db.models import Count
 from simmate.website.data_explorer.components import TableComponent
 from simmate.website.htmx.components import UserInput
 
-from ..models import Candidate, Project
+from ..models import Candidate, Project, Sponsorship
 from .dashboard import STATUS_THEMES
 
 
@@ -89,6 +89,11 @@ class ProjectComponent(TableComponent, UserInput):
                 and component.chosen_candidate_id != component.top_candidate.id
             )
 
+        # the inventory requests that this project pays toward, newest first
+        sponsorships__limit = 50
+        sponsorships = Sponsorship.get_web_queryset().filter(project=table_entry)
+        sponsorships__count = sponsorships.count()
+
         # Walk down through the sub-projects one level at a time to build the
         # tree of sub-projects. Only the first `max_nodes` are put in the tree.
         max_depth = 10
@@ -134,6 +139,9 @@ class ProjectComponent(TableComponent, UserInput):
             "tags__count": tags__count,
             "tags__truncated": tags__truncated,
             "components": components,
+            "sponsorships": sponsorships.order_by("-id")[:sponsorships__limit],
+            "sponsorships__count": sponsorships__count,
+            "sponsorships__truncated": sponsorships__count > sponsorships__limit,
         }
 
     # -------------------------------------------------------------------------

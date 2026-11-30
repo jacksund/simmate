@@ -1,13 +1,16 @@
 from functools import cached_property
 
-from simmate.apps.project_management.components.mixins import ProjectInput
+from django.apps import apps
+from django.db import transaction
+
 from simmate.website.data_explorer.components import TableComponent
 from simmate.website.htmx.components import UserInput
 
 from ..models import Batch, InventoryRequest, InventoryRequestList, Mixture, Substance
+from .sponsor import SponsorInput
 
 
-class InventoryRequestComponent(TableComponent, UserInput, ProjectInput):
+class InventoryRequestComponent(TableComponent, UserInput, SponsorInput):
     table = InventoryRequest
 
     display_name = "Inventory Requests"
@@ -62,28 +65,24 @@ class InventoryRequestComponent(TableComponent, UserInput, ProjectInput):
 
     @classmethod
     def get_extra_entry_context(cls, request, table_entry: InventoryRequest) -> dict:
-        # the entry page loads the row without `get_web_queryset`, so it is
-        # reloaded with its related rows and `was_made_before` (and replaces
-        # the given entry)
-        return {
-            "table_entry": InventoryRequest.get_web_queryset().get(id=table_entry.id)
-        }
+        # The projects that pay for this request, which are only linked when
+        # the project management app is installed (None hides them)
+        sponsorships = None
+        if apps.is_installed("simmate.apps.project_management"):
+            sponsorships = table_entry.sponsorships.select_related("project").order_by(
+                "-percent", "id"
+            )
+
+        return {"sponsorships": sponsorships}
 
     # -------------------------------------------------------------------------
 
     @cached_property
-    def request_list_options(self) -> list[tuple[int, str]]:
-        """
-        The newest request lists (e.g. "RL-12: Round 3 targets"), plus the
-        current list of the form if it is older.
-        """
-        lists = InventoryRequestList.objects.order_by("-id")
-        current_id = self.form_data.get("request_list_id")
-        options = list(lists.values_list("id", "title")[:50])
-        if current_id and current_id not in [option[0] for option in options]:
-            options += list(lists.filter(id=current_id).values_list("id", "title"))
-        prefix = InventoryRequestList.id_prefix
-        return [(id, f"{prefix}-{id}: {title or ''}") for id, title in options]
+    def request_list_id_options(self) -> list[tuple[int, str]]:
+        # the current list of the form is kept even if it is older
+        return InventoryRequestList.get_options(
+            include_id=self.form_data.get("request_list_id")
+        )
 
     # -------------------------------------------------------------------------
 
@@ -159,6 +158,11 @@ class InventoryRequestComponent(TableComponent, UserInput, ProjectInput):
         super().unmount_for_create()
         self.table_entry.submitted_by = self.request.user
 
+    def save_to_db_for_create(self):
+        with transaction.atomic():
+            super().save_to_db_for_create()
+            self.sponsor_requests([self.table_entry.id])
+
     # -------------------------------------------------------------------------
 
     # UPDATE
@@ -173,7 +177,6 @@ class InventoryRequestComponent(TableComponent, UserInput, ProjectInput):
         "priority",
         "requested_by_id",
         "assigned_to_id",
-        "project_id",
         "request_list_id",
         "supplier",
         "supplier_catalog_number",

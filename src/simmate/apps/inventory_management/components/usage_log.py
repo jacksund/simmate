@@ -116,11 +116,6 @@ class UsageLogComponent(TableComponent):
 
     # UPDATE
 
-    def save_to_db_for_update(self):
-        # The default repeats `save_to_db_for_create`, which would remove the
-        # amount from the container a second time. Updates only save the log.
-        super().save_to_db_for_create()
-
     mount_for_update_columns = [
         "source_container_id",
         "destination_batch_id",

@@ -14,7 +14,6 @@
     {% table_header "priority" min_width=90 %}
     {% table_header "requested_by__username" "Requested By" min_width=125 %}
     {% table_header "assigned_to__username" "Assigned To" min_width=125 %}
-    {% table_header "project__name" "Project" min_width=100 %}
     <th style="min-width:50px">Edit</th>
 {% endblock %}
 {% block table_rows %}
@@ -42,6 +41,5 @@
     <td>{{ entry.priority|default:"--" }}</td>
     <td>{{ entry.requested_by.username|default:"--" }}</td>
     <td>{{ entry.assigned_to.username|default:"--" }}</td>
-    <td>{% foreign_key_link entry.project "name" %}</td>
     {% update_entry_link entry %}
 {% endblock %}

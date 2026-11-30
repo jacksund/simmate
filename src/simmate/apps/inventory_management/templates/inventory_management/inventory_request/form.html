@@ -59,12 +59,14 @@
             <div class="col-md-4">
                 {% htmx_selectbox name="assigned_to_id" label="Assigned To" options=component.user_options %}
             </div>
-            <div class="col-md-4">{% htmx_selectbox name="project_id" label="Project" options=component.project_options %}</div>
+            {% if component.component_type == "create" and component.sponsor_project_id_options %}
+                <div class="col-md-4">
+                    {% htmx_selectbox name="sponsor_project_id" label="Sponsor" placeholder="(optional) the project paying for this" help_text="Covers 100% of the request. Shares, limits, and other sponsors can be set later." %}
+                </div>
+            {% endif %}
         </div>
         <div class="row">
-            <div class="col-md-4">
-                {% htmx_selectbox name="request_list_id" label="Request List" options=component.request_list_options %}
-            </div>
+            <div class="col-md-4">{% htmx_selectbox name="request_list_id" label="Request List" %}</div>
         </div>
         {# these are set automatically, so they are only searched on #}
         {% if component.component_type == "search" %}

@@ -9,7 +9,6 @@ from django.db import transaction
 from django.db.models import Case, Count, F, Q, Value, When
 from simple_history.utils import bulk_create_with_history
 
-from simmate.apps.project_management.models import Project
 from simmate.database.core import DatabaseTable, table_column
 
 from .inventory_request import InventoryRequest
@@ -53,10 +52,10 @@ class InventoryRequestList(DatabaseTable):
     supplier. Lists are identified by their `display_id` (e.g. "RL-12").
 
     A list is only a header (e.g. its `title`), and its requests are available
-    via `requests`. Values shared by the requests (e.g. the project, priority,
-    or supplier) are copied onto each request when the list is made, so every
-    request can still be searched and edited on its own. The status of a list
-    is worked out from its requests (see `get_web_queryset`).
+    via `requests`. Values shared by the requests (e.g. the requester,
+    priority, or supplier) are copied onto each request when the list is made,
+    so every request can still be searched and edited on its own. The status
+    of a list is worked out from its requests (see `get_web_queryset`).
 
     Lists are made with `create_with_requests`, which is used by both the
     website's form and scripts. For example:
@@ -111,18 +110,6 @@ class InventoryRequestList(DatabaseTable):
     list is made.
     """
 
-    project = table_column.ForeignKey(
-        "project_management.Project",
-        on_delete=table_column.SET_NULL,
-        related_name="inventory_request_lists",
-        blank=True,
-        null=True,
-    )
-    """
-    The project that the list is for, if any. This is copied onto each request
-    when the list is made, so changing it later does not update the requests.
-    """
-
     # -------------------------------------------------------------------------
 
     # Columns accepted for each row of a new list. Rows are given as text
@@ -159,7 +146,6 @@ class InventoryRequestList(DatabaseTable):
     """
 
     shared_columns: dict[str, type] = {
-        "project_id": Project,
         "requested_by_id": User,
         "assigned_to_id": User,
     }
@@ -205,6 +191,18 @@ class InventoryRequestList(DatabaseTable):
     # -------------------------------------------------------------------------
 
     @classmethod
+    def get_options(cls, include_id: int | None = None) -> list[tuple[int, str]]:
+        """
+        The newest request lists as dropdown options (e.g. "RL-12: Round 3
+        targets"), plus the list of `include_id` if it is older.
+        """
+        lists = cls.objects.order_by("-id")
+        options = list(lists.values_list("id", "title")[:50])
+        if include_id and include_id not in [option[0] for option in options]:
+            options += list(lists.filter(id=include_id).values_list("id", "title"))
+        return [(id, f"{cls.id_prefix}-{id}: {title or ''}") for id, title in options]
+
+    @classmethod
     def get_web_queryset(cls):
         # The status of a list comes from its requests:
         #   - "Open" if any request is still open (e.g. "In Progress")
@@ -212,20 +210,16 @@ class InventoryRequestList(DatabaseTable):
         #   - "Closed" if no request is open, but some did not complete
         #   - "Empty" if it has no requests
         return (
-            cls.objects.select_related("submitted_by", "project")
+            cls.objects.select_related("submitted_by")
             .annotate(
                 num_requests=Count("requests"),
                 num_open=Count(
                     "requests",
-                    filter=Q(
-                        requests__status__in=InventoryRequest.open_status_options
-                    ),
+                    filter=Q(requests__status__in=InventoryRequest.open_status_options),
                 ),
                 num_completed=Count(
                     "requests",
-                    filter=Q(
-                        requests__status=InventoryRequest.status_completed_name
-                    ),
+                    filter=Q(requests__status=InventoryRequest.status_completed_name),
                 ),
             )
             .annotate(
@@ -344,7 +338,9 @@ class InventoryRequestList(DatabaseTable):
                 elif value >= 10 ** (field.max_digits - field.decimal_places):
                     errors.append(f"amount is too large (got '{text}').")
                 else:
-                    values[column] = value.quantize(Decimal(10) ** -field.decimal_places)
+                    values[column] = value.quantize(
+                        Decimal(10) ** -field.decimal_places
+                    )
 
             elif column == "estimated_cost":
                 try:
@@ -371,8 +367,7 @@ class InventoryRequestList(DatabaseTable):
                 values[column] = _match_option(text, options)
                 if not values[column]:
                     errors.append(
-                        f"{column} must be one of: {', '.join(options)} "
-                        f"(got '{text}')."
+                        f"{column} must be one of: {', '.join(options)} (got '{text}')."
                     )
 
             else:
@@ -430,9 +425,7 @@ class InventoryRequestList(DatabaseTable):
             if value and (
                 not value.isdigit() or not table.objects.filter(id=value).exists()
             ):
-                errors.append(
-                    f"Shared {column} must be the ID of a {table.__name__}."
-                )
+                errors.append(f"Shared {column} must be the ID of a {table.__name__}.")
 
         # Items are looked up together, reusing any that were given
         resolved = {} if resolved is None else resolved
@@ -635,7 +628,6 @@ class InventoryRequestList(DatabaseTable):
                 title=title,
                 description=_to_text(description) or None,
                 submitted_by=submitted_by,
-                project_id=shared_ids["project_id"],
             )
             requests = [
                 InventoryRequest(
@@ -647,7 +639,6 @@ class InventoryRequestList(DatabaseTable):
                     submitted_by=submitted_by,
                     requested_by_id=shared_ids["requested_by_id"] or submitted_by_id,
                     assigned_to_id=shared_ids["assigned_to_id"],
-                    project_id=shared_ids["project_id"],
                     **row["values"],
                 )
                 for row in rows_to_save

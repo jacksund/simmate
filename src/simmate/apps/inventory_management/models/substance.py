@@ -7,7 +7,6 @@ from django.db.models import Q
 from django.utils import timezone
 from django.utils.functional import classproperty
 
-from simmate.apps.project_management.models import Leaderboard
 from simmate.config import settings
 from simmate.database.core import DatabaseTable, table_column
 from simmate.database.mixins import ThirdPartyData
@@ -811,15 +810,6 @@ class Substance(DatabaseTable):
             Q(old_id=self.id) | Q(new_id=self.id)
         ).order_by("created_at")
 
-    @property
-    def leaderboards(self):
-        """
-        All leaderboards that this substance is a candidate in. See
-        `project_candidates` for each leaderboard's candidate entry (e.g. its
-        rating).
-        """
-        return Leaderboard.objects.filter(candidates__substance=self).distinct()
-
     @classmethod
     def resolve_id(cls, substance_id: str) -> str:
         """
@@ -842,9 +832,7 @@ class Substance(DatabaseTable):
         from ..datastores import SubstanceDatastore
 
         replaced_by = dict(
-            cls.objects.filter(id__in=substance_ids).values_list(
-                "id", "replaced_by_id"
-            )
+            cls.objects.filter(id__in=substance_ids).values_list("id", "replaced_by_id")
         )
         missing = [i for i in substance_ids if i not in replaced_by]
         if missing and SubstanceDatastore.chunk_files:

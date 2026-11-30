@@ -136,4 +136,5 @@ def test_substance_merge_moves_candidates():
 
     candidate.refresh_from_db()
     assert candidate.substance_id == keep.id
-    assert list(keep.leaderboards) == [leaderboard]
+    leaderboards = Leaderboard.objects.filter(candidates__substance=keep).distinct()
+    assert list(leaderboards) == [leaderboard]
