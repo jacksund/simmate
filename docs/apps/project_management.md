@@ -33,7 +33,7 @@ Projects can pay for inventory requests (from the `inventory_management` app) th
 
 Sponsorships can be added:
 
-- with the "Sponsor" field when making an inventory request or request list, which covers 100% of each new request
+- in the "Sponsors" section when making an inventory request or request list, where the first sponsor added covers 100% by default
 - from `/data/Sponsorship/new/`, for a single request (e.g. `REQ-123`) or every request of a request list
 - in Python, with `Sponsorship.sponsor_requests`:
 

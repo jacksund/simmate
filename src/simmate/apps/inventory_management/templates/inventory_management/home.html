@@ -3,15 +3,22 @@
 {% block body %}
     {% htmx_component "inventory-dashboard-component" %}
     {# Popout panels for the quick actions of the dashboard #}
+    <div class="offcanvas offcanvas-end w-75"
+         id="offcanvasSubstanceSearch"
+         tabindex="-1">
+        <div class="offcanvas-header">
+            <h5>Find Substance</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="offcanvas"></button>
+        </div>
+        <div class="offcanvas-body">{% htmx_component "quick-search-component" substances_only=True %}</div>
+    </div>
     {# This id and component_key are what selectboxes use to open their dropdowns inside of a popout (see `htmx_selectbox`) #}
     <div class="offcanvas offcanvas-end w-75"
          id="offcanvasAddEntry"
          tabindex="-1">
-        <div class="offcanvas-header bg-dark text-light">
+        <div class="offcanvas-header">
             <h5>Register Container</h5>
-            <button type="button"
-                    class="btn-close btn-close-white"
-                    data-bs-dismiss="offcanvas"></button>
+            <button type="button" class="btn-close" data-bs-dismiss="offcanvas"></button>
         </div>
         <div class="offcanvas-body">
             {% htmx_component "container-component" component_key="createpopout" component_type="create" %}
@@ -20,25 +27,28 @@
     <div class="offcanvas offcanvas-end w-75"
          id="offcanvasLogUsage"
          tabindex="-1">
-        <div class="offcanvas-header bg-dark text-light">
+        <div class="offcanvas-header">
             <h5>Log Usage</h5>
-            <button type="button"
-                    class="btn-close btn-close-white"
-                    data-bs-dismiss="offcanvas"></button>
+            <button type="button" class="btn-close" data-bs-dismiss="offcanvas"></button>
         </div>
         <div class="offcanvas-body">
             {% htmx_component "usage-log-component" component_type="create" redirect_mode="refresh" %}
         </div>
     </div>
-    <div class="offcanvas offcanvas-end w-75"
-         id="offcanvasSubstanceSearch"
-         tabindex="-1">
-        <div class="offcanvas-header bg-dark text-light">
-            <h5>Find Substance</h5>
-            <button type="button"
-                    class="btn-close btn-close-white"
-                    data-bs-dismiss="offcanvas"></button>
+    {# Only signed-in users can make requests, and the form can't be loaded for anyone else #}
+    {% user_can "InventoryRequest" "create" as can_request %}
+    {% if can_request %}
+        {# This id and component_key are also used by `htmx_selectbox` #}
+        <div class="offcanvas offcanvas-end w-75"
+             id="offcanvasNewRequest"
+             tabindex="-1">
+            <div class="offcanvas-header">
+                <h5>New Request</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="offcanvas"></button>
+            </div>
+            <div class="offcanvas-body">
+                {% htmx_component "inventory-request-component" component_key="requestpopout" component_type="create" %}
+            </div>
         </div>
-        <div class="offcanvas-body">{% htmx_component "quick-search-component" substances_only=True %}</div>
-    </div>
+    {% endif %}
 {% endblock %}

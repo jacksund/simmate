@@ -1,5 +1,9 @@
+{# Required inputs are marked with a "*", which `required_note.html` explains #}
 {% if show_label %}
-    <label class="form-label">{{ label }}</label>
+    <label class="form-label">
+        {{ label }}
+        {% if required %}<span class="text-danger">*</span>{% endif %}
+    </label>
     {% if help_text %}
         <p class="badge bg-secondary rounded-pill mb-1"
            data-bs-toggle="tooltip"

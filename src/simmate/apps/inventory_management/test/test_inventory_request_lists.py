@@ -122,14 +122,14 @@ def test_check_rows():
     rows = [
         dict(item="BCD-012-0001", amount="50"),  # units from shared values
         dict(item="CCO", amount="abc"),
-        dict(item="CCO", amount_units="lbs", priority="URGENT"),
+        dict(item="CCO", amount_units="lbs", fulfillment_type="Stolen"),
         dict(),  # blank rows are skipped
         dict(item="c1ccccc1", needed_by="next week", estimated_cost="-1"),
         dict(amount="5", amount_units="mg"),  # no item
         dict(item="CCN", amount="5", amount_units=""),
         dict(item="CCCC", color="blue"),
     ]
-    shared = dict(priority="Medium", supplier="Sigma-Aldrich")
+    shared = dict(fulfillment_type="Purchase", supplier="Sigma-Aldrich")
     checked_rows, errors, warnings = InventoryRequestList.check_rows(rows, shared)
 
     by_number = {row["number"]: row for row in checked_rows}
@@ -141,7 +141,7 @@ def test_check_rows():
     assert by_number[2]["status"] == "new"
     assert "amount must be a number" in by_number[2]["errors"][0]
     assert by_number[3]["warnings"] == ["is the same item as row 2."]
-    assert len(by_number[3]["errors"]) == 2  # units and priority
+    assert len(by_number[3]["errors"]) == 2  # units and fulfillment type
     assert by_number[4]["status"] == "blank"
     assert len(by_number[5]["errors"]) == 2  # date and cost
     assert by_number[6]["errors"] == ["has no item."]
@@ -152,19 +152,19 @@ def test_check_rows():
     assert len(warnings) == 2
 
     # shared values fill blank cells, but a row's own value is used first
-    assert by_number[1]["values"]["priority"] == "Medium"
+    assert by_number[1]["values"]["fulfillment_type"] == "Purchase"
     assert by_number[1]["values"]["supplier"] == "Sigma-Aldrich"
     assert by_number[1]["values"]["amount"] == Decimal("50.000")
 
     # good rows have no messages
     checked_rows, errors, warnings = InventoryRequestList.check_rows(
-        [dict(item="CCO", amount="2.5", amount_units="G", priority="high")],
-        dict(priority="Low", needed_by="2026-12-01 00:00:00"),
+        [dict(item="CCO", amount="2.5", amount_units="G", fulfillment_type="purchase")],
+        dict(fulfillment_type="Internal Synthesis", needed_by="2026-12-01 00:00:00"),
     )
     assert not errors and not warnings
     values = checked_rows[0]["values"]
     assert values["amount_units"] == "g"
-    assert values["priority"] == "High"
+    assert values["fulfillment_type"] == "Purchase"
     assert values["needed_by"].isoformat() == "2026-12-01"
 
     # lists can't be empty or too long
@@ -176,7 +176,7 @@ def test_check_rows():
 
     # shared users must exist
     _, errors, _ = InventoryRequestList.check_rows(
-        [dict(item="CCO")], dict(requested_by_id=123456)
+        [dict(item="CCO")], dict(requested_by_id=123456, fulfillment_type="Other")
     )
     assert errors == ["Shared requested_by_id must be the ID of a User."]
 
@@ -191,12 +191,12 @@ def test_create_with_requests(mocker, admin_user):
         title="Round 3 targets",
         rows=[
             dict(item="BCD-012-0001", amount="50", amount_units="mg"),
-            dict(item=mixture.display_id, priority="High"),
+            dict(item=mixture.display_id, supplier="Sigma-Aldrich"),
             dict(item="CCO"),
             dict(item="CCN"),
             dict(),
         ],
-        shared=dict(priority="Low", fulfillment_type="Internal Synthesis"),
+        shared=dict(supplier="Acme", fulfillment_type="Internal Synthesis"),
         description="testing",
         submitted_by=admin_user,
     )
@@ -214,9 +214,9 @@ def test_create_with_requests(mocker, admin_user):
     assert all(r.fulfillment_type == "Internal Synthesis" for r in requests)
     assert requests[0].substance_id == substance.id
     assert requests[0].amount == Decimal("50.000")
-    assert requests[0].priority == "Low"
+    assert requests[0].supplier == "Acme"
     assert requests[1].is_mixture and requests[1].mixture_id == mixture.id
-    assert requests[1].priority == "High"
+    assert requests[1].supplier == "Sigma-Aldrich"
     assert requests[2].substance.molecule.inchi_key
     assert requests[2].substance_id != requests[3].substance_id
     # history is saved for each request, which is needed for `status_age`
@@ -229,6 +229,7 @@ def test_create_with_requests(mocker, admin_user):
         InventoryRequestList.create_with_requests(
             title="Bad list",
             rows=[dict(item="c1ccccc1"), dict(item="not a smiles")],
+            shared=dict(fulfillment_type="Internal Synthesis"),
             submitted_by=admin_user,
         )
     assert error.value.messages[0].startswith("Row 2:")
@@ -238,10 +239,13 @@ def test_create_with_requests(mocker, admin_user):
     # warnings (e.g. items with open requests) must be allowed
     with pytest.raises(ValidationError):
         InventoryRequestList.create_with_requests(
-            title="Remakes", rows=[dict(item="BCD-012-0001")]
+            title="Remakes",
+            rows=[dict(item="BCD-012-0001", fulfillment_type="Internal Synthesis")],
         )
     request_list = InventoryRequestList.create_with_requests(
-        title="Remakes", rows=[dict(item="BCD-012-0001")], allow_warnings=True
+        title="Remakes",
+        rows=[dict(item="BCD-012-0001", fulfillment_type="Internal Synthesis")],
+        allow_warnings=True,
     )
     assert request_list.requests.count() == 1
 
@@ -292,6 +296,7 @@ def test_request_list_views(admin_client, admin_user):
     request_list = InventoryRequestList.create_with_requests(
         title="Round 3 targets",
         rows=[dict(item="CCO"), dict(item="CCN")],
+        shared=dict(fulfillment_type="Internal Synthesis"),
         submitted_by=admin_user,
     )
     table_name = InventoryRequestList.table_name
@@ -378,7 +383,7 @@ def test_request_list_form(admin_client):
     # the substance already has an open request after this, so the list
     # needs to be saved anyway
     InventoryRequest.objects.create(substance_id="BCD-012-0001", status="On Hold")
-    response = call("submit_form", title="Form list")
+    response = call("submit_form", title="Form list", fulfillment_type="Purchase")
     assert response.status_code == 200
     assert "HX-Redirect" not in response
     assert InventoryRequestList.objects.filter(title="Form list").count() == 0
@@ -397,7 +402,7 @@ def test_update_many_requests(admin_user):
         InventoryRequest.objects.create(
             substance=substance,
             status="Under Review",
-            priority="Low",
+            fulfillment_type="Purchase",
             request_list=request_list,
             comments=comments,
         )
@@ -406,7 +411,7 @@ def test_update_many_requests(admin_user):
 
     # the table's filters are in the URL, and must not be saved to the requests
     request = RequestFactory().get(
-        f"/data/InventoryRequest/?request_list_id={request_list.id}&priority=%22Low%22"
+        f"/data/InventoryRequest/?request_list_id={request_list.id}&fulfillment_type=%22Purchase%22"
     )
     request.user = admin_user
     component = InventoryRequestComponent(
@@ -414,7 +419,7 @@ def test_update_many_requests(admin_user):
         redirect_mode="no_redirect",
         request=request,
     )
-    assert "priority" not in component.form_data
+    assert "fulfillment_type" not in component.form_data
 
     component.entry_ids_to_update = [r.id for r in requests]
     component.form_data.update(status="Approved", comments="approved together")
@@ -424,7 +429,7 @@ def test_update_many_requests(admin_user):
     for entry in requests:
         entry.refresh_from_db()
         assert entry.status == "Approved"
-        assert entry.priority == "Low"
+        assert entry.fulfillment_type == "Purchase"
         assert entry.history.count() == 2
     assert requests[0].comments == "approved together"
     assert requests[1].comments == "first note\n\napproved together"

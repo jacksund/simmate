@@ -53,9 +53,9 @@ class InventoryRequestList(DatabaseTable):
 
     A list is only a header (e.g. its `title`), and its requests are available
     via `requests`. Values shared by the requests (e.g. the requester,
-    priority, or supplier) are copied onto each request when the list is made,
-    so every request can still be searched and edited on its own. The status
-    of a list is worked out from its requests (see `get_web_queryset`).
+    fulfillment type, or supplier) are copied onto each request when the list
+    is made, so every request can still be searched and edited on its own. The
+    status of a list is worked out from its requests (see `get_web_queryset`).
 
     Lists are made with `create_with_requests`, which is used by both the
     website's form and scripts. For example:
@@ -67,9 +67,9 @@ class InventoryRequestList(DatabaseTable):
         title="Round 3 targets",
         rows=[
             dict(item="BCD-012-3456", amount="50", amount_units="mg"),
-            dict(item="CCO", priority="High"),  # new SMILES are registered
+            dict(item="CCO", amount="1", amount_units="g"),  # new SMILES are registered
         ],
-        shared=dict(fulfillment_type="Internal Synthesis", priority="Medium"),
+        shared=dict(fulfillment_type="Internal Synthesis", needed_by="2026-12-31"),
         submitted_by=user,
     )
     ```
@@ -126,7 +126,6 @@ class InventoryRequestList(DatabaseTable):
         "amount",
         "amount_units",
         "fulfillment_type",
-        "priority",
         "needed_by",
         "supplier",
         "supplier_catalog_number",
@@ -182,7 +181,6 @@ class InventoryRequestList(DatabaseTable):
     option_columns: dict[str, list[str]] = {
         "amount_units": InventoryRequest.amount_units_options,
         "fulfillment_type": InventoryRequest.fulfillment_type_options,
-        "priority": InventoryRequest.priority_options,
     }
     """
     The `row_columns` whose values must be one of a list of options.
@@ -514,6 +512,10 @@ class InventoryRequestList(DatabaseTable):
                     values[column] = value
             if values["amount"] is not None and not values["amount_units"]:
                 checked["errors"].append("has an amount but no amount_units.")
+            if not values["fulfillment_type"]:
+                checked["errors"].append(
+                    "has no fulfillment_type (give it in the row or as a shared value)."
+                )
             checked["values"] = values
 
             errors += [f"Row {number}: {message}" for message in checked["errors"]]

@@ -88,7 +88,8 @@ class InventoryRequest(StatusTracking):
     fulfillment_type_options = [
         "Internal Synthesis",
         "External Synthesis",
-        "Purchased",
+        "Purchase",
+        "Other",
     ]
     fulfillment_type = table_column.CharField(
         max_length=20,
@@ -97,16 +98,21 @@ class InventoryRequest(StatusTracking):
     )
     """
     How the material will be sourced. Must be one of `fulfillment_type_options`,
-    and is left empty until this is decided.
+    and is required by the request and request list forms (it is only left
+    empty by older requests and scripts). It can be changed later (e.g. if a
+    vendor can't supply an item, it can be made in-house instead).
 
-    These match the names in `Batch.batch_type_options`, so the batch that
-    fulfills the request has the same type:
+    The options are:
         - `Internal Synthesis`: made in-house
         - `External Synthesis`: custom-made by a contract lab or CRO
-        - `Purchased`: bought from a supplier's catalog
+        - `Purchase`: bought from a supplier's catalog
+        - `Other`: anything else (e.g. a gift from a collaborator)
+
+    The batch that fulfills a request usually has the matching
+    `Batch.batch_type` (which is "Purchased" for a "Purchase").
 
     Together with the `status`, this gives the stage of a request (e.g. a
-    "Purchased" request that is "In Progress" has been ordered).
+    "Purchase" request that is "In Progress" has been ordered).
     """
 
     # -------------------------------------------------------------------------
@@ -135,20 +141,6 @@ class InventoryRequest(StatusTracking):
     needed_by = table_column.DateField(blank=True, null=True)
     """
     The date that the material is needed by.
-    """
-
-    priority_options = [
-        "Low",
-        "Medium",
-        "High",
-    ]
-    priority = table_column.CharField(
-        max_length=10,
-        blank=True,
-        null=True,
-    )
-    """
-    How urgent the request is. Must be one of `priority_options`.
     """
 
     comments = table_column.TextField(blank=True, null=True)
@@ -219,14 +211,14 @@ class InventoryRequest(StatusTracking):
     """
     The list that this request was submitted with, if any (e.g. "RL-12").
     Single requests (e.g. from a substance's "Request More" button) don't need
-    one. Values shared by a list's requests (e.g. `priority`) were copied onto
+    one. Values shared by a list's requests (e.g. `supplier`) were copied onto
     each request when the list was made, so each request can still be edited
     on its own.
     """
 
     # -------------------------------------------------------------------------
 
-    # Only for "External Synthesis" and "Purchased" requests. These match the
+    # Only for "External Synthesis" and "Purchase" requests. These match the
     # columns of `Batch`, so they can be copied over once the material arrives.
 
     supplier = table_column.CharField(max_length=100, blank=True, null=True)

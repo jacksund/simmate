@@ -19,6 +19,15 @@ def _get_input_label(name: str, label: str) -> str:
     return label if label else name.replace("_", " ").title()
 
 
+def _is_input_required(context, required: bool) -> bool:
+    # Search and update-many forms only use the inputs that are filled in, so
+    # nothing is required in them (even if it is when creating an entry). The
+    # label of a required input is marked with a "*".
+    component = context.get("component")
+    component_type = getattr(component, "component_type", None)
+    return required and component_type not in ["search", "update_many"]
+
+
 def _get_input_value(context, name: str) -> any:
     component = context.get("component")
     if not component:
@@ -181,6 +190,7 @@ def htmx_text_input(
     Display a single-line text input widget.
     """
     label = _get_input_label(name, label)
+    required = _is_input_required(context, required)
     current_value = _get_input_value(context, name)
     component = context.get("component")
     return locals()
@@ -207,6 +217,7 @@ def htmx_text_area(
     Display a multi-line text input widget.
     """
     label = _get_input_label(name, label)
+    required = _is_input_required(context, required)
     current_value = _get_input_value(context, name)
     component = context.get("component")
     return locals()
@@ -235,6 +246,7 @@ def htmx_number_input(
     Display a numeric input widget.
     """
     label = _get_input_label(name, label)
+    required = _is_input_required(context, required)
     current_value = _get_input_value(context, name)
 
     if not step_size:
@@ -271,6 +283,7 @@ def htmx_date_input(
     Uses the browser-native <input type="date"> so no extra JS library is needed.
     """
     label = _get_input_label(name, label)
+    required = _is_input_required(context, required)
     current_value = _get_input_value(context, name)
     # Date inputs only accept ISO text (e.g. "2026-12-31"), not the localized
     # text that django renders for date objects (e.g. from a table entry)
@@ -304,6 +317,7 @@ def htmx_checkbox(
     Display a checkbox widget.
     """
     label = _get_input_label(name, label)
+    required = _is_input_required(context, required)
     current_value = _get_input_value(context, name)
     component = context.get("component")
     return locals()
@@ -327,6 +341,7 @@ def htmx_radio(
     Display a radio select widget.
     """
     label = _get_input_label(name, label)
+    required = _is_input_required(context, required)
     options = _get_input_options(context, name, options)
     initial_value = _get_input_value(context, name)
 
@@ -359,6 +374,7 @@ def htmx_button_select(
     Display a button select widget (i.e., a button group of options)
     """
     label = _get_input_label(name, label)
+    required = _is_input_required(context, required)
     options = _get_input_options(context, name, options)
     initial_value = _get_input_value(context, name)
 
@@ -389,6 +405,7 @@ def htmx_selectbox(
     allow_custom_input: bool = False,
     multiselect: bool = False,
     defer: bool = True,
+    required: bool = False,
     method_name: str = None,  # fxn_to_call -- presumes defer=False
     include: str = None,
     indicator: str = "#loading-spinner-corner",
@@ -397,6 +414,7 @@ def htmx_selectbox(
     Display a selectbox widget.
     """
     label = _get_input_label(name, label)
+    required = _is_input_required(context, required)
     if label.endswith(" Id"):
         label = label[:-3]
     elif label.endswith(" Ids"):
@@ -428,6 +446,8 @@ def htmx_selectbox(
         "searchpopout": "offcanvasQuickSearch",
         "updatemanypopout": "offcanvasUpdater",
         "createpopout": "offcanvasAddEntry",
+        # a second create popout on the same page (e.g. the inventory dashboard)
+        "requestpopout": "offcanvasNewRequest",
     }.get(component.component_key, None)
 
     return locals()

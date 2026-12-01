@@ -48,10 +48,6 @@
                         <dd class="col-6 col-sm-7">
                             {{ table_entry.needed_by|date:"M. jS Y"|default:"--" }}
                         </dd>
-                        <dt class="col-6 col-sm-5 fw-normal text-muted">Priority</dt>
-                        <dd class="col-6 col-sm-7">
-                            {{ table_entry.priority|default:"--" }}
-                        </dd>
                         {# Only given when the project management app is installed #}
                         {% if sponsorships is not None %}
                             <dt class="col-6 col-sm-5 fw-normal text-muted">Sponsors</dt>

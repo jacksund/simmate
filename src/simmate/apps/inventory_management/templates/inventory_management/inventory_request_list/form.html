@@ -1,22 +1,18 @@
 {% extends "htmx/form_base.html" %}
 {% block form %}
+    {% include "core/basic_elements/required_note.html" %}
     <div class="container mt-4 border border-3 border-secondary rounded py-2">
         <h3>
             <span class="badge bg-secondary">1. List Info</span>
         </h3>
         <div class="row">
             <div class="col-md-6">
-                {% htmx_text_input name="title" placeholder="e.g. Round 3 targets or Sigma order" max_length=100 %}
+                {% htmx_text_input name="title" placeholder="e.g. Round 3 targets or Sigma order" max_length=100 required=True %}
             </div>
-            {% if component.component_type == "create" and component.sponsor_project_id_options %}
-                <div class="col-md-6">
-                    {% htmx_selectbox name="sponsor_project_id" label="Sponsor" placeholder="(optional) the project paying for these" help_text="Covers 100% of each request. Shares, limits, and other sponsors can be set later." %}
-                </div>
-            {% endif %}
         </div>
         <div class="row">
             <div class="col-12">
-                {% htmx_text_area name="description" nrows=2 placeholder="(optional) what this list is for, e.g. the design rationale of these targets" %}
+                {% htmx_text_area name="description" nrows=2 placeholder="what this list is for, e.g. the design rationale of these targets" %}
             </div>
         </div>
     </div>
@@ -40,15 +36,14 @@
                     <div class="col-md-4">{% htmx_date_input name="needed_by" label="Needed By" %}</div>
                 </div>
                 <div class="row">
-                    <div class="col-md-4">{% htmx_selectbox name="fulfillment_type" label="Fulfillment Type" %}</div>
-                    <div class="col-md-4">{% htmx_selectbox name="priority" %}</div>
-                    <div class="col-md-2">{% htmx_number_input name="amount" label="Amount" placeholder="(optional) e.g. 50" %}</div>
+                    <div class="col-md-4">{% htmx_selectbox name="fulfillment_type" label="Fulfillment Type" help_text="Every request needs one, which is set here or in its row." %}</div>
+                    <div class="col-md-2">{% htmx_number_input name="amount" label="Amount" placeholder="e.g. 50" %}</div>
                     <div class="col-md-2">{% htmx_selectbox name="amount_units" label="Units" %}</div>
                 </div>
                 <div class="row">
-                    <div class="col-md-4">{% htmx_text_input name="supplier" placeholder="(optional) e.g. Sigma-Aldrich" %}</div>
+                    <div class="col-md-4">{% htmx_text_input name="supplier" placeholder="e.g. Sigma-Aldrich" %}</div>
                     <div class="col-md-4">
-                        {% htmx_number_input name="estimated_cost" label="Estimated Cost (USD)" placeholder="(optional) per request" %}
+                        {% htmx_number_input name="estimated_cost" label="Estimated Cost (USD)" placeholder="per request" %}
                     </div>
                 </div>
                 <div class="row">
@@ -110,12 +105,13 @@
                             <thead>
                                 <tr>
                                     <th>#</th>
-                                    <th style="min-width: 220px">Item (ID or SMILES)</th>
+                                    <th style="min-width: 220px">
+                                        Item (ID or SMILES) <span class="text-danger">*</span>
+                                    </th>
                                     <th style="min-width: 220px">Status</th>
                                     <th style="min-width: 90px">Amount</th>
                                     <th style="min-width: 90px">Units</th>
                                     <th style="min-width: 170px">Fulfillment</th>
-                                    <th style="min-width: 110px">Priority</th>
                                     <th style="min-width: 120px">Needed By</th>
                                     <th style="min-width: 140px">Supplier</th>
                                     <th style="min-width: 130px">Supplier Product #</th>
@@ -160,9 +156,6 @@
                                             {% include "inventory_management/inventory_request_list/for_form/row_select.html" with name="row__fulfillment_type" value=row.cells.fulfillment_type options=component.fulfillment_type_options shared_value=shared.fulfillment_type %}
                                         </td>
                                         <td>
-                                            {% include "inventory_management/inventory_request_list/for_form/row_select.html" with name="row__priority" value=row.cells.priority options=component.priority_options shared_value=shared.priority %}
-                                        </td>
-                                        <td>
                                             {% include "inventory_management/inventory_request_list/for_form/row_input.html" with name="row__needed_by" value=row.cells.needed_by shared_value=shared.needed_by|default:"YYYY-MM-DD" %}
                                         </td>
                                         <td>
@@ -194,6 +187,15 @@
                     {% endif %}
                 </div>
             </div>
+            {# Only shown when the project management app is installed #}
+            {% if component.sponsor_project_options %}
+                <div class="container mt-4 border border-3 border-secondary rounded py-2">
+                    <h3>
+                        <span class="badge bg-secondary">4. Sponsors</span>
+                    </h3>
+                    {% include "inventory_management/for_form/sponsor_table.html" with help_text="Optional: the projects paying for each request in this list." %}
+                </div>
+            {% endif %}
             {% include "data_explorer/dynamic_submit_button.html" %}
             {% if preview.warnings and not preview.errors %}
                 <div class="text-center small text-muted">

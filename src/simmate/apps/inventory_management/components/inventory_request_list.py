@@ -85,9 +85,9 @@ class InventoryRequestListComponent(TableComponent, UserInput, SponsorInput):
     # loaded from a CSV/Excel file or pasted text, and then edited by hand.
     # Each column of the table is kept as a list of str in the form data
     # (e.g. `row__item` and `row__amount`), which are read together as `rows`.
-    # Shared values (e.g. `priority`) are used for any row whose cell is left
-    # blank. Rows are checked as they are edited (see `preview`), and the
-    # whole list is saved at once by `InventoryRequestList.create_with_requests`.
+    # Shared values (e.g. `fulfillment_type`) are used for any row whose cell
+    # is left blank. Rows are checked as they are edited (see `preview`), and
+    # the whole list is saved at once by `InventoryRequestList.create_with_requests`.
 
     required_inputs = ["title"]
 
@@ -105,12 +105,12 @@ class InventoryRequestListComponent(TableComponent, UserInput, SponsorInput):
     # rather than this table
     amount_units_options = InventoryRequest.amount_units_options
     fulfillment_type_options = InventoryRequest.fulfillment_type_options
-    priority_options = InventoryRequest.priority_options
 
     post_data_mappings = {
         # each row of the table gives one entry to these lists. They stay as
         # str so that blank and invalid cells can be shown and checked
         **{f"row__{column}": list[str] for column in InventoryRequestList.row_columns},
+        **SponsorInput.sponsor_post_data_mappings,
         # these are otherwise parsed into other types (e.g. "123" to an int)
         "title": str,
         "description": str,
@@ -255,7 +255,7 @@ class InventoryRequestListComponent(TableComponent, UserInput, SponsorInput):
                     raise ValueError(
                         "Lines without a header can only give the item, amount, "
                         "and amount units. Add a header line (e.g. "
-                        "'item,amount,amount_units,priority') to give other columns."
+                        "'item,amount,amount_units,supplier') to give other columns."
                     )
                 rows = InventoryRequestList.parse_table(columns, records)
         except ValueError as error:
@@ -315,6 +315,8 @@ class InventoryRequestListComponent(TableComponent, UserInput, SponsorInput):
                 "below). Fix them, or save anyway if they are expected."
             )
 
+        self.check_sponsors()
+
     def unmount_for_create(self):
         return  # the list is made by `create_with_requests` in one step
 
@@ -324,8 +326,8 @@ class InventoryRequestListComponent(TableComponent, UserInput, SponsorInput):
             raise Exception(
                 "This list was already saved. You might have a race condition."
             )
-        # a sponsorship (if given) is saved for every request along with the
-        # list (all or nothing)
+        # the sponsorships (if any) are saved for every request along with
+        # the list (all or nothing)
         with transaction.atomic():
             self.table_entry = InventoryRequestList.create_with_requests(
                 title=self.form_data.get("title"),
@@ -336,7 +338,7 @@ class InventoryRequestListComponent(TableComponent, UserInput, SponsorInput):
                 allow_warnings=self.is_warnings_confirmed,
                 resolved=self.resolved_items,
             )
-            # (this query only runs if a sponsor was given)
+            # (this query only runs if a sponsor was added)
             self.sponsor_requests(
                 self.table_entry.requests.values_list("id", flat=True)
             )

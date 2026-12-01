@@ -11,7 +11,6 @@
     {% table_header "status" min_width=140 %}
     {% table_header "amount" min_width=100 %}
     {% table_header "needed_by" "Needed By" min_width=110 %}
-    {% table_header "priority" min_width=90 %}
     {% table_header "requested_by__username" "Requested By" min_width=125 %}
     {% table_header "assigned_to__username" "Assigned To" min_width=125 %}
     <th style="min-width:50px">Edit</th>
@@ -38,7 +37,6 @@
         {% endif %}
     </td>
     <td class="text-nowrap">{{ entry.needed_by|date:"Y-m-d"|default:"--" }}</td>
-    <td>{{ entry.priority|default:"--" }}</td>
     <td>{{ entry.requested_by.username|default:"--" }}</td>
     <td>{{ entry.assigned_to.username|default:"--" }}</td>
     {% update_entry_link entry %}

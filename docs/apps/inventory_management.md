@@ -38,7 +38,7 @@ The `InventoryRequest` table tracks requests for new batches of substances or mi
 A request's type is not stored. Instead, it comes from two things:
 
 - Whether the substance or mixture already had batches when the request was made. Requests for new items are shown as "New", and the rest as "Remake".
-- `fulfillment_type`, which is how the material will be sourced: `Internal Synthesis`, `External Synthesis`, or `Purchased`. It is left empty until this is decided, and it can be changed later (e.g. if a vendor can't supply an item, it can be made in-house instead).
+- `fulfillment_type`, which is how the material will be sourced: `Internal Synthesis`, `External Synthesis`, `Purchase`, or `Other`. It is required when a request is made, and it can be changed later (e.g. if a vendor can't supply an item, it can be made in-house instead).
 
 Each request ends with the `batch` that fulfilled it, and its `status` is one of:
 
@@ -53,14 +53,14 @@ Together, `status` and `fulfillment_type` cover the statuses that separate track
 | Older status | `status` | `fulfillment_type` |
 |---|---|---|
 | Proposed | Under Review | (any) |
-| Ready for Ordering | Approved | Purchased |
-| Ordered | In Progress | Purchased or External Synthesis |
+| Ready for Ordering | Approved | Purchase |
+| Ordered | In Progress | Purchase or External Synthesis |
 | Synthesized | Completed | Internal Synthesis |
 | Synthesis Failed | Failed | Internal Synthesis |
 | Vendor Synthesis Failed | Failed | External Synthesis |
-| Unavailable from Vendor | Failed | Purchased |
+| Unavailable from Vendor | Failed | Purchase |
 | Proposal Rejected or Order Denied | Rejected | (any) |
-| Ordering Mistake | Canceled | Purchased |
+| Ordering Mistake | Canceled | Purchase |
 
 Every change to a request is saved to its history, which is used to find how long it has sat in its current status (`status_age`) and how long it took to complete (`days_to_completed`). These are refreshed nightly by the inventory app's schedule (see `simmate compute scheduler start`).
 
@@ -70,7 +70,7 @@ To make a single request, click "Request More" in the "Requests" tab of a substa
 
 When the `project_management` app is installed, projects can pay for requests through its `Sponsorship` table. Each sponsorship covers a percent of a request's cost, optionally limited to a max cost in USD. A request can have many sponsors, as long as their percents add up to 100 or less.
 
-The request and request list forms have an optional "Sponsor" field, which adds that project as a 100% sponsor of each new request. Sponsors are listed on each request's page, where more can be added (see the [Project Management](project_management.md) app). This app never imports the project management app, so it works without it.
+The request and request list forms have an optional "Sponsors" section, where each row is a project that pays a percent of each new request's cost, optionally up to a max cost. The first sponsor added pays for 100% by default. Sponsors are listed on each request's page, where more can be added (see the [Project Management](project_management.md) app). This app never imports the project management app, so it works without it.
 
 --------------------------------------------------------------------------------
 
@@ -80,23 +80,23 @@ Requests are often made in groups, such as a round of 40 targets for a project o
 
 ### Making a List
 
-Go to `/data/InventoryRequestList/new/` (or click "New List" on the Inventory Request Lists table). The form has three parts:
+Go to `/data/InventoryRequestList/new/` (or click "New List" on the Inventory Request Lists table). The form has four parts:
 
-1. **List Info:** the title, description, and an optional sponsor (see [Sponsors](#sponsors) above).
-2. **Shared Values:** values for every request in the list, such as the requester, priority, fulfillment type, and supplier.
+1. **List Info:** the title and description.
+2. **Shared Values:** values for every request in the list, such as the requester, fulfillment type, and supplier.
 3. **Items:** one row per request. Rows can be loaded from a CSV or Excel (`.xlsx`) file, pasted as text, or added by hand. Every row can be edited before the list is saved.
+4. **Sponsors:** optional projects that pay for every request of the list (see [Sponsors](#sponsors) above).
 
 Each row's `item` is a substance ID (e.g. `BCD-012-3456`), a mixture ID (e.g. `BCDF-123`), or a SMILES. New SMILES are registered as substances when the list is saved. A list can have up to 100 requests.
 
-Files must have a header row. Only the `item` column is required, and the other columns are optional:
+Files must have a header row. Only the `item` column is required. Every request also needs a `fulfillment_type`, but it can be given once as a shared value instead:
 
 | Column | Example | Other accepted names |
 |---|---|---|
 | `item` | BCD-012-3456 or CCO | substance, substance_id, mixture, mixture_id, smiles, compound, id |
 | `amount` | 50 | |
 | `amount_units` | mg | units, unit |
-| `fulfillment_type` | Internal Synthesis, External Synthesis, or Purchased | fulfillment |
-| `priority` | Low, Medium, or High | |
+| `fulfillment_type` | Internal Synthesis, External Synthesis, Purchase, or Other | fulfillment |
 | `needed_by` | 2026-12-31 | |
 | `supplier` | Sigma-Aldrich | vendor |
 | `supplier_catalog_number` | 50-177-2891 | catalog_number, product_number |
@@ -111,7 +111,7 @@ Any cell that is left blank uses the shared value of that column. A row can give
 
 Every row is checked as the table is edited. Each row shows whether its item is an existing substance, an existing mixture, a new substance, or invalid. Problems are listed on their row:
 
-- **Errors** must be fixed before saving. Examples are an unknown ID, an invalid SMILES, an amount without units, or a priority that isn't one of the options.
+- **Errors** must be fixed before saving. Examples are an unknown ID, an invalid SMILES, an amount without units, or a missing fulfillment type.
 - **Warnings** are an item that is listed more than once, or an item that already has open requests. To save anyway, click "Save Anyway".
 
 The list and all of its requests are saved together, so either every request is made or none are. New requests start as "Under Review" and are requested by the submitter, unless a different requester is chosen.
@@ -140,9 +140,9 @@ request_list = InventoryRequestList.create_with_requests(
     title="Round 3 targets",
     rows=[
         dict(item="BCD-012-3456", amount="50", amount_units="mg"),
-        dict(item="CCO", priority="High"),
+        dict(item="CCO", amount="1", amount_units="g"),
     ],
-    shared=dict(fulfillment_type="Internal Synthesis", priority="Medium"),
+    shared=dict(fulfillment_type="Internal Synthesis", needed_by="2026-12-31"),
     submitted_by=user,
 )
 ```
