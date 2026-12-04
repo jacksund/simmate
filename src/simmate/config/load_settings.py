@@ -223,6 +223,7 @@ class SimmateSettings:
                         "simmate.apps.project_management.components.TagComponent",
                         "simmate.apps.project_management.components.CandidateComponent",
                         "simmate.apps.project_management.components.MatchupComponent",
+                        "simmate.apps.project_management.components.SponsorshipComponent",
                     ],
                     "Inventory Management": [
                         "simmate.apps.inventory_management.components.SubstanceComponent",
@@ -230,6 +231,8 @@ class SimmateSettings:
                         "simmate.apps.inventory_management.components.BatchComponent",
                         "simmate.apps.inventory_management.components.ContainerComponent",
                         "simmate.apps.inventory_management.components.UsageLogComponent",
+                        "simmate.apps.inventory_management.components.InventoryRequestComponent",
+                        "simmate.apps.inventory_management.components.InventoryRequestListComponent",
                         "simmate.apps.inventory_management.components.StorageLocationComponent",
                     ],
                     "Crystalline Catalogs": [

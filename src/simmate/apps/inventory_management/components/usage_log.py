@@ -84,6 +84,28 @@ class UsageLogComponent(TableComponent):
             self.source_container = None
             self.form_data["source_container_id"] = None
 
+    def clear_container(self):
+        # for the "Change" button of the found container
+        self.update_form("container_lookup", "")
+
+    @property
+    def section_states(self) -> dict[str, str]:
+        """
+        The state of each create form section ("container" and "usage"),
+        which sets its color in the form (as in the container form). The
+        container section is "active" until the container is found, and the
+        usage section is "waiting" (with its inputs hidden) until then. The
+        form can only be submitted once both are "done". These are only a
+        guide for the user, and the full checks are in
+        `check_form_for_create`. Only the create form has states.
+        """
+        if self.component_type != "create":
+            return {}
+        if not self.source_container:
+            return {"container": "active", "usage": "waiting"}
+        is_usage_done = self.form_data.get("amount_removed") not in (None, "")
+        return {"container": "done", "usage": "done" if is_usage_done else "active"}
+
     def check_form_for_create(self):
         self.check_required_inputs()
 
@@ -115,11 +137,6 @@ class UsageLogComponent(TableComponent):
     # -------------------------------------------------------------------------
 
     # UPDATE
-
-    def save_to_db_for_update(self):
-        # The default repeats `save_to_db_for_create`, which would remove the
-        # amount from the container a second time. Updates only save the log.
-        super().save_to_db_for_create()
 
     mount_for_update_columns = [
         "source_container_id",

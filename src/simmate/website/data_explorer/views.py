@@ -47,10 +47,12 @@ def get_table_safe(table_name: str) -> DatabaseTable:
 
 def get_table_entry_safe(table_name: str, table_entry_id: str | int) -> DatabaseTable:
     """
-    Grabs the relevant table entry using the request using the pk/id
+    Grabs the relevant table entry using the request using the pk/id. This
+    uses the table's `get_web_queryset`, so its related rows and annotations
+    are loaded (and rows hidden from the UI give a 404).
     """
     table = get_table_safe(table_name)
-    return get_object_or_404(table, pk=table_entry_id)
+    return get_object_or_404(table.get_web_queryset(), pk=table_entry_id)
 
 
 # -----------------------------------------------------------------------------

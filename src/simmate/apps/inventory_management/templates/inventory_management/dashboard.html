@@ -12,6 +12,12 @@
         <button type="button"
                 class="btn btn-sm btn-light border"
                 data-bs-toggle="offcanvas"
+                data-bs-target="#offcanvasSubstanceSearch">
+            <i class="bi bi-search me-1"></i> Find Substance
+        </button>
+        <button type="button"
+                class="btn btn-sm btn-light border"
+                data-bs-toggle="offcanvas"
                 data-bs-target="#offcanvasAddEntry">
             <i class="bi bi-plus-square me-1"></i> Register Container
         </button>
@@ -21,12 +27,16 @@
                 data-bs-target="#offcanvasLogUsage">
             <i class="bi bi-upc-scan me-1"></i> Log Usage
         </button>
-        <button type="button"
-                class="btn btn-sm btn-light border"
-                data-bs-toggle="offcanvas"
-                data-bs-target="#offcanvasSubstanceSearch">
-            <i class="bi bi-search me-1"></i> Find Substance
-        </button>
+        {# the popout is only added for users that can make requests (see home.html) #}
+        {% user_can "InventoryRequest" "create" as can_request %}
+        {% if can_request %}
+            <button type="button"
+                    class="btn btn-sm btn-light border"
+                    data-bs-toggle="offcanvas"
+                    data-bs-target="#offcanvasNewRequest">
+                <i class="bi bi-cart-plus me-1"></i> New Request
+            </button>
+        {% endif %}
     </div>
     {# Catalogs #}
     {% include "core/basic_elements/catalogs_card.html" %}
@@ -138,6 +148,113 @@
                         {% endfor %}
                     </tbody>
                 </table>
+            </div>
+        </div>
+    </div>
+    {# Recent Requests & Request Lists #}
+    <div class="row g-3 mb-4">
+        {# Left: Recent Requests #}
+        <div class="col-lg-7">
+            <div class="card shadow-sm border-light-subtle h-100">
+                <div class="card-header bg-transparent border-0 d-flex justify-content-between align-items-center py-3 px-3">
+                    <h5 class="card-title mb-0 fw-semibold">Recent Requests</h5>
+                    <a href="{% url 'data_explorer:table' 'InventoryRequest' %}?order_by=-created_at"
+                       class="btn btn-outline-secondary btn-sm">
+                        View All <i class="bi bi-arrow-right"></i>
+                    </a>
+                </div>
+                <div class="card-body p-0">
+                    <div class="table-responsive">
+                        <table class="table table-striped align-middle mb-0 small">
+                            <thead class="table-primary">
+                                <tr>
+                                    <th class="ps-3">Request</th>
+                                    <th>Item</th>
+                                    <th style="min-width:120px">Status</th>
+                                    <th class="text-end">Amount</th>
+                                    <th>Requested By</th>
+                                    <th class="pe-3">When</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for inventory_request in recent_requests %}
+                                    <tr>
+                                        <td class="ps-3 text-nowrap">{% foreign_key_link inventory_request %}</td>
+                                        <td>
+                                            {% include "inventory_management/dashboard_item.html" with batch=inventory_request %}
+                                            {% include "inventory_management/inventory_request/for_view/new_badge.html" with was_made_before=inventory_request.was_made_before %}
+                                        </td>
+                                        <td>
+                                            {% include "inventory_management/inventory_request/for_view/status_bar.html" with status=inventory_request.status %}
+                                        </td>
+                                        <td class="text-end text-nowrap">
+                                            {% if inventory_request.amount is not None %}
+                                                {{ inventory_request.amount|floatformat:"-3" }} {{ inventory_request.amount_units|default:"" }}
+                                            {% else %}
+                                                --
+                                            {% endif %}
+                                        </td>
+                                        <td class="text-muted">{{ inventory_request.requested_by.username|default:"--" }}</td>
+                                        <td class="pe-3 text-muted text-nowrap">{{ inventory_request.created_at|timesince }} ago</td>
+                                    </tr>
+                                {% empty %}
+                                    <tr>
+                                        <td colspan="6"
+                                            class="text-center text-muted py-4">No requests have been made yet.</td>
+                                    </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+        {# Right: Recent Request Lists #}
+        <div class="col-lg-5">
+            <div class="card shadow-sm border-light-subtle h-100">
+                <div class="card-header bg-transparent border-0 d-flex justify-content-between align-items-center py-3 px-3">
+                    <h5 class="card-title mb-0 fw-semibold">Recent Request Lists</h5>
+                    <a href="{% url 'data_explorer:table' 'InventoryRequestList' %}?order_by=-created_at"
+                       class="btn btn-outline-secondary btn-sm">
+                        View All <i class="bi bi-arrow-right"></i>
+                    </a>
+                </div>
+                <div class="card-body p-0">
+                    <div class="table-responsive">
+                        <table class="table table-striped align-middle mb-0 small">
+                            <thead class="table-primary">
+                                <tr>
+                                    <th class="ps-3">List</th>
+                                    <th style="min-width:130px">Progress</th>
+                                    <th style="min-width:100px">Status</th>
+                                    <th class="pe-3">When</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for request_list in recent_request_lists %}
+                                    <tr>
+                                        <td class="ps-3">
+                                            {% foreign_key_link request_list %}
+                                            {% if request_list.title %}<div class="text-muted">{{ request_list.title|truncatechars:40 }}</div>{% endif %}
+                                        </td>
+                                        <td>
+                                            {% include "inventory_management/inventory_request_list/for_view/progress_bar.html" with counts=request_list %}
+                                        </td>
+                                        <td>
+                                            {% include "inventory_management/inventory_request_list/for_view/status_bar.html" with status=request_list.status %}
+                                        </td>
+                                        <td class="pe-3 text-muted text-nowrap">{{ request_list.created_at|timesince }} ago</td>
+                                    </tr>
+                                {% empty %}
+                                    <tr>
+                                        <td colspan="4"
+                                            class="text-center text-muted py-4">No request lists have been made yet.</td>
+                                    </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
             </div>
         </div>
     </div>

@@ -1,4 +1,4 @@
-{# The title of a container form section, colored by its `state` ("done", "active", or "waiting") #}
+{# The title of a form section, colored by its `state` ("done", "active", or "waiting"). Sections without a state are gray #}
 <h3 class="mb-3">
     {% if state == "done" %}
         <span class="badge text-bg-success"><i class="bi bi-check-circle-fill me-2"></i>{{ title }}</span>
