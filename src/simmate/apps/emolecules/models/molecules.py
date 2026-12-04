@@ -1,7 +1,4 @@
-# -*- coding: utf-8 -*-
-
 import gzip
-import logging
 import shutil
 from pathlib import Path
 
@@ -16,7 +13,7 @@ from simmate.config import settings
 from simmate.database.core import table_column
 from simmate.database.mixins import ThirdPartyData
 from simmate.toolkit import Molecule as ToolkitMolecule
-from simmate.utils import chunk_list, get_directory
+from simmate.utils import chunk_list, get_directory, logger
 
 
 class EmoleculesMolecule(ThirdPartyData, Molecule):
@@ -26,12 +23,24 @@ class EmoleculesMolecule(ThirdPartyData, Molecule):
 
     class Meta:
         db_table = "emolecules__molecules"
+        verbose_name = "eMolecules Molecule"
 
     external_website = "https://www.emolecules.com/"
     source_doi = "https://www.emolecules.com/data-downloads"
     is_redistribution_allowed = False
 
     # emol_versions_id --> set to id in the table
+    substance = table_column.ForeignKey(
+        "inventory_management.Substance",
+        on_delete=table_column.SET_NULL,
+        related_name="emolecules_entries",
+        blank=True,
+        null=True,
+    )
+    """
+    The registered substance that this entry corresponds to, if any.
+    """
+
     emol_parent_id = table_column.IntegerField(blank=True, null=True)
 
     is_active_listing = table_column.BooleanField(blank=True, null=True, default=True)
@@ -195,7 +204,6 @@ class EmoleculesMolecule(ThirdPartyData, Molecule):
             ],
         ]
         for foldername, endpoint, files_to_download in download_config:
-
             # Grab the full list of dumps (which are named based on date) and
             # then use the lastest one
             url = emol_base_url + endpoint
@@ -218,7 +226,6 @@ class EmoleculesMolecule(ThirdPartyData, Molecule):
 
             # Load data from selected ref
             for filename in files_to_download:
-
                 download_filename = download_dir / filename
 
                 # only download if it doesn't exist or a new copy is requested
@@ -239,9 +246,11 @@ class EmoleculesMolecule(ThirdPartyData, Molecule):
                 if unpack and download_filename.suffix == ".gz":
                     unpacked_filename = download_dir / download_filename.stem
                     if not (use_old and unpacked_filename.exists()):
-                        with gzip.open(download_filename, "rb") as f_in:
-                            with unpacked_filename.open("wb") as f_out:
-                                shutil.copyfileobj(f_in, f_out)
+                        with (
+                            gzip.open(download_filename, "rb") as f_in,
+                            unpacked_filename.open("wb") as f_out,
+                        ):
+                            shutil.copyfileobj(f_in, f_out)
                     # replace filename for final_files use
                     download_filename = unpacked_filename
 
@@ -307,15 +316,12 @@ class EmoleculesMolecule(ThirdPartyData, Molecule):
         # split the ids we need to update into chunks to make things easier
         # on the database (rather than making millions of db_objs in one go)
         chunk_size = 25_000
-        nchunk = 0
         nchunks_total = (len(current_listing) // chunk_size) + 1
         failed_rows = []
-        for emol_chunk in chunk_list(current_listing, chunk_size):
+        for nchunk, emol_chunk in enumerate(chunk_list(current_listing, chunk_size)):
+            logger.info(f"CHUNK # {nchunk} of {nchunks_total}")
 
-            logging.info(f"CHUNK # {nchunk} of {nchunks_total}")
-            nchunk += 1
-
-            logging.info("Generating database objects...")
+            logger.info("Generating database objects...")
             db_objs = []
             for i, row in track(emol_chunk.iterrows(), total=len(emol_chunk)):
                 try:
@@ -327,10 +333,10 @@ class EmoleculesMolecule(ThirdPartyData, Molecule):
                         molecule_original=row.isosmiles,
                     )
                     db_objs.append(molecule_db)
-                except:
+                except Exception:
                     failed_rows.append(row.to_dict())
 
-            logging.info("Saving to Simmate database...")
+            logger.info("Saving to Simmate database...")
             cls.objects.bulk_create(
                 db_objs,
                 batch_size=1000,
@@ -341,11 +347,11 @@ class EmoleculesMolecule(ThirdPartyData, Molecule):
                 # update_fields=[...],
             )
 
-            # logging.info("Adding molecule fingerprints...")
+            # logger.info("Adding molecule fingerprints...")
             # cls.populate_fingerprint_database()
             # disabled until I have enough disk space. Would take >100GB
 
-        logging.info("Done!")
+        logger.info("Done!")
         return failed_rows
 
     @classmethod
@@ -356,7 +362,7 @@ class EmoleculesMolecule(ThirdPartyData, Molecule):
     ):
 
         # Load all files and metadata
-        logging.info("Loading building block data...")
+        logger.info("Loading building block data...")
         current_listing = pandas.DataFrame(
             [
                 [
@@ -397,15 +403,12 @@ class EmoleculesMolecule(ThirdPartyData, Molecule):
         # split the ids we need to update into chunks to make things easier
         # on the database (rather than making millions of db_objs in one go)
         chunk_size = 25_000
-        nchunk = 0
         nchunks_total = (len(current_listing) // chunk_size) + 1
         failed_rows = []
-        for emol_chunk in chunk_list(current_listing, chunk_size):
+        for nchunk, emol_chunk in enumerate(chunk_list(current_listing, chunk_size)):
+            logger.info(f"CHUNK # {nchunk} of {nchunks_total}")
 
-            logging.info(f"CHUNK # {nchunk} of {nchunks_total}")
-            nchunk += 1
-
-            logging.info("Generating database objects...")
+            logger.info("Generating database objects...")
             db_objs = []
             for i, row in track(emol_chunk.iterrows(), total=len(emol_chunk)):
                 try:
@@ -421,10 +424,10 @@ class EmoleculesMolecule(ThirdPartyData, Molecule):
                         mfcd=row.mfcd,
                     )
                     db_objs.append(molecule_db)
-                except:
+                except Exception:
                     failed_rows.append(row.to_dict())
 
-            logging.info("Saving to Simmate database...")
+            logger.info("Saving to Simmate database...")
             cls.objects.bulk_create(
                 db_objs,
                 batch_size=1000,
@@ -435,9 +438,9 @@ class EmoleculesMolecule(ThirdPartyData, Molecule):
                 # update_fields=[...],
             )
 
-            # logging.info("Adding molecule fingerprints...")
+            # logger.info("Adding molecule fingerprints...")
             # cls.populate_fingerprint_database()
             # disabled until I have enough disk space. Would take >100GB
 
-        logging.info("Done!")
+        logger.info("Done!")
         return failed_rows

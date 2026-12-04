@@ -1,6 +1,9 @@
-# -*- coding: utf-8 -*-
-
+from .candidate import Candidate
+from .leaderboard import Leaderboard
+from .matchup import Matchup
 from .project import Project
+from .project_component import ProjectComponent
+from .sponsorship import Sponsorship
 from .tag import Tag
 from .transaction import Transaction
 from .wallet import Wallet

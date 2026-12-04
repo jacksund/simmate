@@ -1,0 +1,31 @@
+<div class="tab-pane" id="leaderboards-section">
+    {% if candidates__count %}
+        <div class="table-responsive">
+            <table class="table table-simmate mb-0">
+                <thead>
+                    <tr>
+                        <th style="width: 35%">Leaderboard</th>
+                        <th>Candidate</th>
+                        <th>Rating</th>
+                        <th>Matchups</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for candidate in candidates %}
+                        <tr>
+                            <td>{% foreign_key_link candidate.leaderboard "name" %}</td>
+                            <td>{% foreign_key_link candidate %}</td>
+                            <td>
+                                {{ candidate.rating|floatformat:0 }}
+                                {% if candidate.rating_deviation is not None %}± {{ candidate.rating_deviation|floatformat:0 }}{% endif %}
+                            </td>
+                            <td>{{ candidate.num_matchups }}</td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    {% else %}
+        <small>This substance is not a candidate in any leaderboards.</small>
+    {% endif %}
+</div>

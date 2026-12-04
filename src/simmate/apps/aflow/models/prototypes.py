@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-
 from simmate.database.core import table_column
 from simmate.database.mixins import Structure, ThirdPartyData
 from simmate.database.utils import batch_bulk_create
@@ -23,6 +21,7 @@ class AflowPrototype(ThirdPartyData, Structure):
 
     class Meta:
         db_table = "aflow__prototypes"
+        verbose_name = "AFLOW Prototype"
 
     # -------------------------------------------------------------------------
 

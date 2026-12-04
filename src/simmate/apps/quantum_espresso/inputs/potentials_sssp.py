@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-
 """
 We need to map which potential to grab for each element based off of the type
 of calculation we are doing. To see how these were selected, you should look
@@ -17,23 +15,22 @@ Pseudo-Dojo:
 """
 
 import json
-import logging
 import tarfile
 import urllib
 
 from simmate.config import settings
-from simmate.utils import get_directory
+from simmate.utils import get_directory, logger
 
 
 def setup_sssp() -> bool:
     """
     Downloads all of the SSSP potentials and mapping files needed for this app
     """
-    logging.info("Setting up Standard solid-state pseudopotentials (SSSP).")
+    logger.info("Setting up Standard solid-state pseudopotentials (SSSP).")
     for file_type in ["mappings", "pseudos"]:
         for pseudo_type in ["precision", "efficiency"]:
             _setup_sssp_single(file_type, pseudo_type)
-    logging.info("Done!")
+    logger.info("Done!")
 
 
 def _setup_sssp_single(file_type: str, pseudo_type: str):
@@ -55,10 +52,10 @@ def _setup_sssp_single(file_type: str, pseudo_type: str):
     url = f"https://archive.materialscloud.org/api/records/rcyfm-68h65/files/{filename}/content"
     file = qe_directory / filename
     if not file.exists():
-        logging.info(f"Downloading SSSP {pseudo_type} {file_type}...")
+        logger.info(f"Downloading SSSP {pseudo_type} {file_type}...")
         urllib.request.urlretrieve(url, file)
     else:
-        logging.info(f"Found existing SSSP {pseudo_type} {file_type}.")
+        logger.info(f"Found existing SSSP {pseudo_type} {file_type}.")
 
     # pseudos files are downloaded in compressed format (tar.gz). We need
     # to unpack these and move them into the /potentials folder
@@ -111,7 +108,6 @@ def check_pseudo_setup() -> bool:
     for file in files:
         full_filename = settings.quantum_espresso.pseudo_dir / file
         if not full_filename.exists():
-            breakpoint()
             return False  # one missing is enough to exit
     # TODO: consider checking md5 hashes as well
 

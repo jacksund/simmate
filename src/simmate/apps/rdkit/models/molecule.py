@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-
 import pandas
 from django.contrib.postgres import indexes
 from django.db.models import Func
@@ -11,7 +9,6 @@ from simmate.toolkit import Molecule as ToolkitMolecule
 
 
 class MoleculeSearchResults(SearchResults):
-
     def filter_molecule_exact(self, molecule: ToolkitMolecule):
         if not isinstance(molecule, ToolkitMolecule):
             molecule = ToolkitMolecule.from_dynamic(molecule)
@@ -100,7 +97,6 @@ class MoleculeSearchResults(SearchResults):
 
 
 class Molecule(DatabaseTable):
-
     class Meta:
         abstract = True
         indexes = (
@@ -319,7 +315,6 @@ class Molecule(DatabaseTable):
     # and similarity searches directly within postgres
 
     if settings.postgres_rdkit_extension:
-
         rdkit_mol = custom_fields.MolField(blank=True, null=True)
         """
         This is the column used for substructure (+ SMARTS) searches. However, we 
@@ -427,7 +422,17 @@ class Molecule(DatabaseTable):
         return self.to_toolkit().to_sdf().replace("\n", "\\n")
 
     @classmethod
-    def populate_fingerprint_database(cls, empty_columns_only: bool = True):
+    def populate_fingerprint_database(
+        cls,
+        empty_columns_only: bool = True,
+        ids: list = None,
+    ):
+        """
+        Calculates the `fingerprint_morganbv` column within postgres.
+
+        Use `ids` to limit this to specific rows, which avoids scanning the
+        full table (e.g. when only a few rows were just added).
+        """
         from django.db import connection  # local import bc of serialization bug
 
         query = (
@@ -435,12 +440,19 @@ class Molecule(DatabaseTable):
             f"SET       fingerprint_morganbv = morganbv_fp(rdkit_mol)"
         )  # TODO: update_only: bool = False, limit: int = 50
 
+        filters = []
+        params = []
         if empty_columns_only:
-            query += " WHERE fingerprint_morganbv IS NULL"
+            filters.append("fingerprint_morganbv IS NULL")
+        if ids is not None:
+            filters.append("id = ANY(%s)")
+            params.append(list(ids))
+        if filters:
+            query += " WHERE " + " AND ".join(filters)
 
         # BUG: injection risk here.
         #   https://docs.djangoproject.com/en/4.2/topics/db/sql/#passing-parameters-into-raw
         with connection.cursor() as cursor:
-            cursor.execute(query)
+            cursor.execute(query, params)
 
     # -------------------------------------------------------------------------

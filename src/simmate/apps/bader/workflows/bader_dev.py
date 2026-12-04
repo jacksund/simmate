@@ -1,15 +1,12 @@
-# -*- coding: utf-8 -*-
-
 from pathlib import Path
 
 from simmate.apps.bader.toolkit import Grid
 from simmate.config import settings
 from simmate.toolkit import Structure
-from simmate.workflows.common import S3Workflow
+from simmate.workflows.common import ShellWorkflow
 
 
-class PopulationAnalysis__Bader__BaderDev(S3Workflow):
-    use_database = False
+class PopulationAnalysis__Bader__BaderDev(ShellWorkflow):
     parent_workflows = ["population-analysis.vasp-bader.bader-matproj"]
     command = "bader {charge_file}"
 
@@ -56,8 +53,7 @@ class PopulationAnalysis__Bader__BaderDev(S3Workflow):
 
         if atoms_to_print and species_to_print:
             raise Exception(
-                "Set either `atoms_to_print` or `species_to_print`. "
-                "You cannot set both"
+                "Set either `atoms_to_print` or `species_to_print`. You cannot set both"
             )
         elif atoms_to_print:
             indices_str = " ".join([str(i + 1) for i in atoms_to_print])
@@ -69,7 +65,7 @@ class PopulationAnalysis__Bader__BaderDev(S3Workflow):
                 )
                 # TODO: grab the structure from the CHGCAR
             atom_indices = structure.indices_from_symbol(species_to_print)
-            indices_str = indices_str = " ".join([str(i + 1) for i in atom_indices])
+            indices_str = " ".join([str(i + 1) for i in atom_indices])
             command_final += f" -p sum_atom {indices_str}"
 
         # We now have the final command, and as last check, need to see if we
@@ -80,7 +76,7 @@ class PopulationAnalysis__Bader__BaderDev(S3Workflow):
                 "run",
                 "--rm",
                 "--volume",
-                f"{str(directory)}:/bader_calc",
+                f"{directory!s}:/bader_calc",
                 settings.bader.docker.image,
                 "sh",
                 "-c",

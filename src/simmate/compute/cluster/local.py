@@ -1,6 +1,3 @@
-# -*- coding: utf-8 -*-
-
-
 import subprocess
 from pathlib import Path
 from tempfile import mkstemp
@@ -13,7 +10,7 @@ class LocalCluster(Cluster):
     Submits workers via subprocesses
     """
 
-    worker_command: str = "simmate compute start-worker"
+    worker_command: str = "simmate compute worker start"
 
     @classmethod
     def submit_job(cls) -> subprocess.Popen:

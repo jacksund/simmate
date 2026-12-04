@@ -1,0 +1,40 @@
+{# A substance or mixture (`entry`) picked in a form, in a compact card that is only as wide as it needs to be. Its badge reads e.g. "Existing substance" for a `label` of "Existing", and its "Change" button calls `clear_method` #}
+<div class="card mx-auto text-center"
+     style="width: fit-content;
+            max-width: 100%;
+            min-width: min(20rem, 100%)">
+    <div class="card-body">
+        <span class="badge bg-secondary">{{ label }}
+            {% if entry.table_name == "Mixture" %}
+                mixture
+            {% else %}
+                substance
+            {% endif %}
+        </span>
+        <h5 class="mt-2 mb-1">
+            {% foreign_key_link entry open_in_new=True %}
+            {% if entry.common_name %}<span class="text-muted">· {{ entry.common_name }}</span>{% endif %}
+        </h5>
+        {% if entry.table_name == "Mixture" %}
+            <div class="small text-muted mb-1">{{ entry.mixture_type|default:"--" }}</div>
+            <ul class="list-unstyled small mb-0">
+                {% for part in entry.components.all %}
+                    <li>
+                        {% foreign_key_link part.substance open_in_new=True %}
+                        {% if part.role %}({{ part.role }}){% endif %}
+                        {% if part.amount is not None %}{{ part.amount }} {{ part.amount_units|default:"" }}{% endif %}
+                    </li>
+                {% endfor %}
+            </ul>
+        {% else %}
+            <div class="small text-muted">
+                {{ entry.substance_type|default:"--" }}
+                {% if entry.structure %}· {{ entry.structure.formula_reduced|chemical_formula }}{% endif %}
+                {% if entry.molecule %}· <span class="text-break">{{ entry.molecule.smiles }}</span>{% endif %}
+            </div>
+        {% endif %}
+        <div class="mt-3">
+            {% htmx_button method_name=clear_method label="Change" icon="arrow-left" theme="outline-secondary" small=True grouped=True %}
+        </div>
+    </div>
+</div>

@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-
 from rich.progress import track
 
 from simmate.database.core import table_column
@@ -18,6 +16,7 @@ class JarvisStructure(ThirdPartyData, Structure):
 
     class Meta:
         db_table = "jarvis__structures"
+        verbose_name = "JARVIS Structure"
 
     # -------------------------------------------------------------------------
 
@@ -48,6 +47,17 @@ class JarvisStructure(ThirdPartyData, Structure):
     The id used to represent the structure (ex: "jvasp-12345")
     """
 
+    substance = table_column.ForeignKey(
+        "inventory_management.Substance",
+        on_delete=table_column.SET_NULL,
+        related_name="jarvis_entries",
+        blank=True,
+        null=True,
+    )
+    """
+    The registered substance that this entry corresponds to, if any.
+    """
+
     # TODO: contact their team to ask about reporting energy instead. That way
     # we can use the Thermodynamics mixin instead of manually listing this.
     energy_above_hull = table_column.FloatField(blank=True, null=True)
@@ -71,13 +81,14 @@ class JarvisStructure(ThirdPartyData, Structure):
         [their database json files](https://jarvis-materials-design.github.io/dbdocs/thedownloads/). We specifically look at the "3D-materials curated data".
         """
 
-        # Jarvis is not a dependency of simmate, so make sure you install it
-        # before using this method
+        # Jarvis is an optional dependency of simmate, so make sure you install
+        # it before using this method
         try:
             from jarvis.db.figshare import data as jarvis_helper
-        except:
+        except ModuleNotFoundError:
             raise ModuleNotFoundError(
-                "You must install jarvis with `conda install -c conda-forge jarvis-tools`"
+                "This method requires `jarvis-tools`. Install it with "
+                '`uv pip install "simmate[jarvis]"`'
             )
 
         # Load all of the 3D data from JARVIS. This gives a list of dictionaries
