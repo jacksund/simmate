@@ -13,6 +13,8 @@ from simmate.website.htmx.components import HtmxComponent
 from ..models import (
     Batch,
     Container,
+    InventoryRequest,
+    InventoryRequestList,
     Mixture,
     StorageLocation,
     Substance,
@@ -22,7 +24,7 @@ from ..models import (
 SLOW_REFRESH = timedelta(minutes=5)
 """
 How often the stock-level panels (which scan the batch and container tables)
-are rebuilt. Usage activity updates on every `refresh_interval`.
+are rebuilt. Usage and request activity updates on every `refresh_interval`.
 """
 
 EXPIRING_WITHIN = timedelta(days=30)
@@ -90,14 +92,26 @@ CATALOGS = [
         "Records of material removed from containers",
         "bi-clock-history text-secondary",
     ),
+    (
+        "InventoryRequest",
+        "Inventory Requests",
+        "Targets, remakes, and orders for new batches",
+        "bi-cart text-primary",
+    ),
+    (
+        "InventoryRequestList",
+        "Request Lists",
+        "Requests that were submitted together",
+        "bi-list-check text-success",
+    ),
 ]
 
 
 class InventoryDashboardComponent(HtmxComponent):
     """
     Inventory dashboard showing stock levels, items that need attention
-    (expired batches, low-stock containers, etc.), recent usage, and where
-    containers are stored.
+    (expired batches, low-stock containers, etc.), recent requests and request
+    lists, recent usage, and where containers are stored.
 
     The storage location browser works like a file explorer. The folder (and
     page) a viewer has open is kept on their instance of this component, and
@@ -154,6 +168,8 @@ class InventoryDashboardComponent(HtmxComponent):
             last_updated=now,
             alerts=self.get_alerts(now, stats),
             recent_usage=self.get_recent_usage(),
+            recent_requests=self.get_recent_requests(),
+            recent_request_lists=self.get_recent_request_lists(),
             expiring_days=EXPIRING_WITHIN.days,
             # depends on this viewer's open location, so it is not in `slow_context`
             sub_locations=self.get_sub_locations(
@@ -184,6 +200,8 @@ class InventoryDashboardComponent(HtmxComponent):
                 "StorageLocation": f"{StorageLocation.objects.count():,}",
                 # append-only, so avoid an ever-slower COUNT(*)
                 "UsageLog": f"~{format_compact(UsageLog.get_estimated_count())}",
+                "InventoryRequest": f"{InventoryRequest.objects.count():,}",
+                "InventoryRequestList": f"{InventoryRequestList.objects.count():,}",
             }
             cls._slow_stats = stats
             cls._slow_context = dict(
@@ -344,6 +362,24 @@ class InventoryDashboardComponent(HtmxComponent):
                 "source_container__batch__mixture__common_name",
             )
             .order_by("-created_at")[:limit]
+        )
+
+    @staticmethod
+    def get_recent_requests(limit: int = 8) -> list[InventoryRequest]:
+        """
+        Grabs the newest inventory requests, along with what was requested and
+        whether it was made before (`was_made_before`).
+        """
+        return list(InventoryRequest.get_web_queryset().order_by("-created_at")[:limit])
+
+    @staticmethod
+    def get_recent_request_lists(limit: int = 8) -> list[InventoryRequestList]:
+        """
+        Grabs the newest request lists, along with the counts and `status` of
+        their requests.
+        """
+        return list(
+            InventoryRequestList.get_web_queryset().order_by("-created_at")[:limit]
         )
 
     @staticmethod

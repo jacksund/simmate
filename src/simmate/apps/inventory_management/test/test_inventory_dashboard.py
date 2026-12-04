@@ -11,6 +11,8 @@ from simmate.apps.inventory_management.components.dashboard import (
 from simmate.apps.inventory_management.models import (
     Batch,
     Container,
+    InventoryRequest,
+    InventoryRequestList,
     StorageLocation,
     Substance,
     UsageLog,
@@ -77,6 +79,19 @@ def test_dashboard(client):
     )
     UsageLog.objects.create(source_container=low, user=user, amount_removed=95)
 
+    request_list = InventoryRequestList.objects.create(
+        title="Round 3 targets", submitted_by=user
+    )
+    inventory_request = InventoryRequest.objects.create(
+        is_mixture=False,
+        substance=substance,
+        status="Under Review",
+        amount=50,
+        amount_units="mg",
+        requested_by=user,
+        request_list=request_list,
+    )
+
     batch_stats = InventoryDashboardComponent.get_batch_stats(now)
     assert batch_stats["nbatches"] == 3  # not inflated by the containers join
     assert batch_stats["nexpired"] == 1
@@ -106,6 +121,14 @@ def test_dashboard(client):
     expiring_batches = InventoryDashboardComponent.get_expiring_batches(now)
     assert [b.id for b in expiring_batches] == [expired.id, expiring.id]
 
+    recent_requests = InventoryDashboardComponent.get_recent_requests()
+    assert [r.id for r in recent_requests] == [inventory_request.id]
+    assert recent_requests[0].was_made_before  # the substance has batches
+
+    recent_lists = InventoryDashboardComponent.get_recent_request_lists()
+    assert [rl.id for rl in recent_lists] == [request_list.id]
+    assert recent_lists[0].num_requests == 1 and recent_lists[0].status == "Open"
+
     InventoryDashboardComponent._slow_context = None  # shared across tests
     response = client.get("/apps/inventory_management/")
     assert response.status_code == 200
@@ -115,3 +138,26 @@ def test_dashboard(client):
     assert "BCD-012-3456" in content
     assert "Freezer 1" in content
     assert "Building 1" in content
+    assert inventory_request.display_id in content
+    assert request_list.display_id in content
+    assert "Round 3 targets" in content
+    # only signed-in users can make requests
+    assert "offcanvasNewRequest" not in content
+
+    client.force_login(user)
+    response = client.get("/apps/inventory_management/")
+    assert response.status_code == 200
+    content = response.content.decode()
+    assert 'data-bs-target="#offcanvasNewRequest"' in content
+    assert 'id="offcanvasNewRequest"' in content
+    # the popout forms wait for their container or item to be found
+    assert "Find the container first." in content
+    assert "Select the requested item first." in content
+
+    # the item can also be given in the URL, which shows the request info
+    # (and its selectboxes open inside of the popout)
+    response = client.get("/apps/inventory_management/", {"substance_id": substance.id})
+    assert response.status_code == 200
+    content = response.content.decode()
+    assert 'name="fulfillment_type"' in content
+    assert 'data-dropdown-parent="#offcanvasNewRequest"' in content

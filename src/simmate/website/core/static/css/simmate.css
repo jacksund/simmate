@@ -101,6 +101,17 @@ a:focus {
   color: #fff;
 }
 
+/* Side panels (offcanvas) get a teal header to match the navbar */
+.offcanvas-header {
+  background-color: var(--bs-primary);
+  color: #fff;
+}
+
+/* the same filter as bootstrap's .btn-close-white, so the "x" is white */
+.offcanvas-header .btn-close {
+  filter: invert(1) grayscale(100%) brightness(200%);
+}
+
 /* -------------------------------------------------------------------------- */
 
 /* For the htmx loading spinner */

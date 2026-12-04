@@ -1,6 +1,7 @@
 <ul class="nav nav-tabs nav-bordered mb-3">
     {% include "data_explorer/for_view/tab_link.html" with target="overview-section" icon="house-door" label="Overview" active=True %}
     {% include "data_explorer/for_view/tab_link.html" with target="components-section" icon="puzzle" label="Components" count=components|length %}
+    {% include "data_explorer/for_view/tab_link.html" with target="sponsorships-section" icon="cash-coin" label="Sponsored Requests" count=sponsorships__count %}
     {% include "data_explorer/for_view/tab_link.html" with target="sub-projects-section" icon="diagram-3" label="Sub-projects" count=sub_projects__count %}
     {% include "data_explorer/for_view/tab_link.html" with target="tags-section" icon="tags" label="Tags" count=tags__count %}
     <li class="nav-item ms-auto align-self-center">{% include "data_explorer/for_view/update_button.html" %}</li>

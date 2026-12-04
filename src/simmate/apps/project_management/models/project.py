@@ -104,6 +104,20 @@ class Project(DatabaseTable):
 
     # -------------------------------------------------------------------------
 
+    sponsored_requests = table_column.ManyToManyField(
+        "inventory_management.InventoryRequest",
+        blank=True,
+        through="Sponsorship",
+        related_name="sponsors",
+    )
+    """
+    The inventory requests that this project pays toward. The share and limit
+    of each are stored on its `Sponsorship` (available via `sponsorships`),
+    which should be made with `Sponsorship.sponsor_requests`.
+    """
+
+    # -------------------------------------------------------------------------
+
     @classmethod
     def get_web_queryset(cls):
         # the project table links to each parent (one query, not one per row)

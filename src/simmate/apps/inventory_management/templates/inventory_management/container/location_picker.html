@@ -54,10 +54,10 @@
                         {% endif %}
                     </div>
                     <div class="row align-items-end">
-                        <div class="col-md-4">{% htmx_text_input name="new_location__name" label="Name" placeholder="e.g. Shelf 2" %}</div>
+                        <div class="col-md-4">{% htmx_text_input name="new_location__name" label="Name" placeholder="e.g. Shelf 2" required=True %}</div>
                         <div class="col-md-4">{% htmx_selectbox name="new_location__storage_type" label="Type" %}</div>
                         <div class="col-md-4">
-                            {% htmx_number_input name="new_location__temperature_celsius" label="Temp. (&deg;C)" placeholder="(optional) use 20 for room temp" %}
+                            {% htmx_number_input name="new_location__temperature_celsius" label="Temp. (&deg;C)" placeholder="use 20 for room temp" %}
                         </div>
                     </div>
                     {% if component.action_error %}
