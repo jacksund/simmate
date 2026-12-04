@@ -1,11 +1,9 @@
-# -*- coding: utf-8 -*-
-
 import datetime
 import inspect
 import json
-import logging
 import platform
 import re
+import shutil
 import uuid
 from functools import wraps
 from pathlib import Path
@@ -14,6 +12,7 @@ import cloudpickle
 import toml
 import yaml
 from django.utils import timezone
+from django.utils.functional import classproperty
 
 import simmate
 from simmate.compute import SimmateExecutor
@@ -23,6 +22,7 @@ from simmate.utils import (
     copy_directory,
     copy_files_from_directory,
     get_directory,
+    logger,
     make_archive,
 )
 
@@ -50,11 +50,15 @@ class Workflow:
     If not set, a default structure submission form is used.
     """
 
-    use_database: bool = True
+    use_database: bool = False
     """
-    Whether to use Simmate database features or not.
-    
-    This includes calling the `_register_calculation` and 
+    Whether to use Simmate database features or not. Defaults to False.
+
+    When set to True, the workflow must have a `database_table`, which is
+    either set directly on the class or detected from the workflow's type name
+    (e.g. `StaticEnergy__...` uses the `StaticEnergy` table).
+
+    This includes calling the `_register_calculation` and
     `_update_database_with_results` methods attached to this workflow.
     
     `_register_calculation` will save a database entry before the workflow
@@ -62,8 +66,30 @@ class Workflow:
     submitted/started but haven't finished yet.
     
     `_update_database_with_results` saves the output of the `workup` method
-    to the database entry -- and this the same entry that was created by 
+    to the database entry -- and this the same entry that was created by
     `_register_calculation`.
+    """
+
+    is_api_worker_safe: bool = False
+    """
+    Whether this workflow can be ran by API workers. Defaults to False.
+
+    API workers pull jobs through the Simmate REST API, so they have no
+    database connection and no shared filesystem. A workflow is only safe for
+    them when its run needs nothing but its input parameters and simply returns
+    its results. This rules out workflows that...
+
+    - query or write to the database during the run
+    - need files from other runs (i.e. `use_previous_directory`)
+    - submit other workflows (e.g. via `run_cloud`)
+    - need credentials that only the server has
+
+    For now, this also rules out `use_database=True` workflows because `run`
+    registers and saves results through the database on the worker.
+
+    When set to True, runs submitted with `run_cloud` are marked so that the
+    server will hand them to API workers. Otherwise, only regular workers will
+    pick them up.
     """
 
     _parameter_methods: list[str] = ["run_config", "run"]
@@ -76,7 +102,8 @@ class Workflow:
     """
     List of filenames that should be deleted when compressing the output files
     to a zip file (i.e. when compress_output=True). Any file name is searched
-    for recursively in all subdirectories and removed.
+    for recursively in all subdirectories and removed. Note, these files are
+    removed from the original directory too (not just the zip file).
     
     For example, VASP calculations remove all POTCAR files from archives.
     """
@@ -86,8 +113,7 @@ class Workflow:
     # required files from previous calculations
     # -------------------------------------------------------------------------
 
-    @classmethod
-    @property
+    @classproperty
     def has_prerequisite(cls) -> bool:
         """
         Whether there is a prerequisite workflow for this one to work.
@@ -156,6 +182,8 @@ class Workflow:
         run_id: str = None,
         directory: Path | str = None,
         compress_output: bool = False,
+        upload_output: bool = False,
+        delete_output: bool = False,
         source: dict = None,
         submitted_by_id: int = None,
         **kwargs,
@@ -179,15 +207,25 @@ class Workflow:
             is used. We recommend leaving this at default.
 
          - `directory`:
-             The directory to run everything in. This is passed to the ulitities
-             function simmate.ulitities.get_directory, which generates a
-             unique foldername if not provided. This will be converted into
-             a `pathlib.Path` object.
+             The directory to run everything in. If not provided, a folder
+             named after the `run_id` is made inside `settings.scratch_dir`.
+             This will be converted into a `pathlib.Path` object.
 
         - `compress_output`:
             Whether to compress the directory to a zip file at the end of the
-            task run. After compression, it will also delete the directory.
+            task run. The original directory is kept (see `delete_output`).
             The default is False.
+
+        - `upload_output`:
+            Whether to upload the results to the S3 bucket set in
+            `settings.s3` at the end of the task run. The zip file is uploaded
+            if `compress_output=True`, otherwise the full directory is. Results
+            are stored under `workflow_runs/<workflow-name>/<run_id>`.
+            The default is False.
+
+        - `delete_output`:
+            Whether to delete the directory at the end of the task run. If a
+            zip file was made, it is kept. The default is False.
 
         - `source`: (EXPERIMENTAL FEATURE)
             The source is JSON-like information that indicates where the
@@ -197,11 +235,23 @@ class Workflow:
 
         """
 
-        logging.info(f"Starting '{cls.name_full}'")
+        # check for a bucket up front, so we don't find out after the run
+        if upload_output:
+            from simmate.database.external_connectors.s3 import SimmateS3Bucket
+
+            if not SimmateS3Bucket.bucket:
+                raise Exception(
+                    "You set `upload_output=True`, but no S3 bucket is "
+                    "configured. Make sure `settings.s3.bucket` is set."
+                )
+
+        logger.info(f"Starting '{cls.name_full}'")
         kwargs_cleaned, database_entry = cls._load_input_and_register(
             run_id=run_id,
             directory=directory,
             compress_output=compress_output,
+            upload_output=upload_output,
+            delete_output=delete_output,
             source=source,
             started_at=timezone.now(),
             status="Running",
@@ -214,44 +264,67 @@ class Workflow:
             # any python object if "use_database=False"
             results = cls.run_config(**kwargs_cleaned)
 
-        except Exception as e:
+            # save the result to the database. This is inside the `try` so that
+            # a failed save (e.g. a value the database rejects) marks the run as
+            # "Failed" too -- rather than leaving it looking finished without
+            # its results.
             if cls.use_database:
-                database_entry.status = "Failed"
-                database_entry.save()
-            raise e
+                # make sure the workflow is returning a dictionary that be used
+                # to update the database columns. None is also allowed as it
+                # represents an empty dictionary
+                if results is None:
+                    results = {}
+                if not isinstance(results, dict):
+                    raise Exception(
+                        "When using a database table, your `run_config` method must "
+                        "return a dictionary object. The dictionary is used to "
+                        "update columns in your table entry and is therefore a "
+                        "required format. If you do not want to save to the database "
+                        "(and avoid this message), set `use_database=False`"
+                    )
+                logger.info("Saving to database and writing outputs")
 
-        # save the result to the database
-        if cls.use_database:
-            # make sure the workflow is returning a dictionary that be used
-            # to update the database columns. None is also allowed as it
-            # represents an empty dictionary
-            if not isinstance(results, dict) and results != None:
-                raise Exception(
-                    "When using a database table, your `run_config` method must "
-                    "return a dictionary object. The dictionary is used to "
-                    "update columns in your table entry and is therefore a "
-                    "required format. If you do not want to save to the database "
-                    "(and avoid this message), set `use_database=False`"
+                database_entry = cls._update_database_with_results(
+                    results=results,
+                    directory=kwargs_cleaned["directory"],
+                    run_id=kwargs_cleaned["run_id"],
                 )
-            logging.info("Saving to database and writing outputs")
 
-            database_entry = cls._update_database_with_results(
-                results=results if results != None else {},
-                directory=kwargs_cleaned["directory"],
-                run_id=kwargs_cleaned["run_id"],
-            )
+        except Exception:
+            if cls.use_database:
+                # reload the entry rather than saving `database_entry`, which is
+                # stale if results were partially saved through another instance
+                cls.database_table.from_run_context(
+                    run_id=kwargs_cleaned["run_id"],
+                    status="Failed",
+                )
+            raise
 
-        # if requested, compresses the directory to a zip file and then removes
-        # the directory.
+        directory = kwargs_cleaned["directory"]
+
         if compress_output:
-            logging.info("Compressing result to a ZIP file.")
-            make_archive(
-                directory=kwargs_cleaned["directory"],
+            logger.info("Compressing result to a ZIP file.")
+            archive_file = make_archive(
+                directory=directory,
                 files_to_exclude=cls.exclude_from_archives,
+                delete_directory=False,
             )
+
+        # uploads the zip file if one was made, otherwise the full directory
+        if upload_output:
+            s3_key = f"workflow_runs/{cls.name_full}/{kwargs_cleaned['run_id']}"
+            logger.info(f"Uploading result to s3://{SimmateS3Bucket.bucket}/{s3_key}")
+            if compress_output:
+                SimmateS3Bucket.upload_file(archive_file, f"{s3_key}.zip")
+            else:
+                SimmateS3Bucket.upload_directory(directory, s3_prefix=s3_key)
+
+        if delete_output:
+            logger.info("Deleting the workflow directory.")
+            shutil.rmtree(directory)
 
         # If we made it this far, we successfully completed the workflow run
-        logging.info(f"Completed '{cls.name_full}'")
+        logger.info(f"Completed '{cls.name_full}'")
 
         # If we are using the database, then we return the database object.
         # Otherwise, we want to return the original result from run_config
@@ -279,7 +352,7 @@ class Workflow:
             workflow.
         """
 
-        logging.info(f"Submitting new run of `{cls.name_full}` to cloud")
+        logger.info(f"Submitting new run of `{cls.name_full}` to cloud")
 
         # To help with tracking the flow in cloud, we load all of the inputs up
         # front. This will include creating a run_id for us.
@@ -307,6 +380,8 @@ class Workflow:
         state = SimmateExecutor.submit(
             cls.run,
             tags=tags,
+            name=cls.name_full,
+            is_api_worker_safe=cls.is_api_worker_safe,
             **parameters_serialized,
         )
 
@@ -315,7 +390,7 @@ class Workflow:
         if cls.use_database:
             state.results_db_entry = calculation
 
-        logging.info(f"Successfully submitted (workitem_id={state.pk})")
+        logger.info(f"Successfully submitted (workitem_id={state.pk})")
 
         return state
 
@@ -373,7 +448,7 @@ class Workflow:
         # If a workflow name is given, then we are actually calling this method
         # from the base workflow class -- and need to grab the proper workflow
         # object.
-        if "workflow_name" in parameters.keys():
+        if "workflow_name" in parameters:
             # we are loading an external workflow, which will depend on this base
             # class. We need a local import to prevent circular-import bug.
             from simmate.workflows.utils import get_workflow
@@ -394,8 +469,7 @@ class Workflow:
     # Methods that help with accessing the database and saving results
     # -------------------------------------------------------------------------
 
-    @classmethod
-    @property
+    @classproperty
     def database_table(cls) -> Calculation:
         """
         The database table where calculation information (such as the run_id)
@@ -449,12 +523,11 @@ class Workflow:
 
         raise NotImplementedError(
             "Unable to detect proper database table. Are you sure your workflow "
-            "should be using a table? If not, set `use_database=False` on your "
-            "workflow as shown in the 'basic' example workflow from the guides."
+            "should be using a table? If not, set `use_database=False` (the "
+            "default) on your workflow."
         )
 
-    @classmethod
-    @property
+    @classproperty
     def all_results(cls):  # -> SearchResults
         """
         Filters results from the database table down to the results from this
@@ -483,7 +556,6 @@ class Workflow:
             workflow_name=cls.name_full,
             workflow_version=cls.version,
             finished_at=timezone.now(),
-            status="Completed",
         )
 
         # Now update the calculation entry with our results. Typically, all of this
@@ -508,6 +580,11 @@ class Workflow:
                 directory=directory,
             )
 
+        # set only after results are saved (and before the summary, so it shows
+        # the final status)
+        calculation.status = "Completed"
+        calculation.save(update_fields=["status", "updated_at"])
+
         # write the output summary to file
         calculation.write_output_summary(directory)
         # TODO: consider making this optional to improve speedup
@@ -523,8 +600,7 @@ class Workflow:
     # Properties that enforce the naming convention for workflows
     # -------------------------------------------------------------------------
 
-    @classmethod
-    @property
+    @classproperty
     def name_full(cls) -> str:
         """
         Standardized name of the workflow. This converts the class name like so:
@@ -548,8 +624,7 @@ class Workflow:
 
         return name.lower()
 
-    @classmethod
-    @property
+    @classproperty
     def name_type(cls) -> str:
         """
         Name of the Project this workflow is associated with. This is the first
@@ -557,8 +632,7 @@ class Workflow:
         """
         return cls.name_full.split(".")[0]
 
-    @classmethod
-    @property
+    @classproperty
     def name_app(cls) -> str:
         """
         Name of the app this workflow is associated with. This is the second
@@ -566,8 +640,7 @@ class Workflow:
         """
         return cls.name_full.split(".")[1]
 
-    @classmethod
-    @property
+    @classproperty
     def name_preset(cls) -> str:
         """
         Name of the settings/preset this workflow is associated with. This is the third
@@ -575,8 +648,7 @@ class Workflow:
         """
         return cls.name_full.split(".")[2]
 
-    @classmethod
-    @property
+    @classproperty
     def name_python(cls) -> str:
         """
         Standardized name of the workflow in python, which is just the class name.
@@ -586,8 +658,7 @@ class Workflow:
         """
         return str(cls.__name__)
 
-    @classmethod
-    @property
+    @classproperty
     def python_path(cls) -> str:
         """
         Python path to the source code of the workflow
@@ -596,8 +667,7 @@ class Workflow:
         """
         return str(cls.__module__)
 
-    @classmethod
-    @property
+    @classproperty
     def tags(cls) -> list[str]:
         """
         Lists of tags to submit a the workflow with when using run_cloud.
@@ -616,8 +686,7 @@ class Workflow:
 
     # BUG: naming this `description` causes issues.
     # See https://github.com/PrefectHQ/prefect/issues/3911
-    @classmethod
-    @property
+    @classproperty
     def description_doc(cls) -> str:
         """
         This simply returns the documentation string of this workflow -- so this
@@ -626,8 +695,7 @@ class Workflow:
         """
         return cls.__doc__ or "No description provided"
 
-    @classmethod
-    @property
+    @classproperty
     def parameter_names(cls) -> list[str]:
         """
         Gives a list of all the parameter names for this workflow.
@@ -643,8 +711,7 @@ class Workflow:
         parameters.sort()
         return parameters
 
-    @classmethod
-    @property
+    @classproperty
     def parameter_names_required(cls) -> list[str]:
         """
         Gives a list of all the required parameter names for this workflow.
@@ -678,8 +745,7 @@ class Workflow:
         print(yaml.dump(as_list))
         print("*** 'null' indicates the parameter is set with advanced logic\n")
 
-    @classmethod
-    @property
+    @classproperty
     def parameter_defaults(cls):
         """
         Inspect the run_config and other methods to see what the default
@@ -688,7 +754,7 @@ class Workflow:
         defaults = {}
         for method in cls._parameter_methods:
             sig = inspect.signature(getattr(cls, method))
-            for parameter_name in sig.parameters.keys():
+            for parameter_name in sig.parameters:
                 if parameter_name in cls.parameter_names:
                     value = sig.parameters[parameter_name]
                     if value.default == value.empty:
@@ -716,6 +782,7 @@ class Workflow:
         """
         return dict(
             use_database=cls.use_database,
+            is_api_worker_safe=cls.is_api_worker_safe,
             name_full=cls.name_full,
             parameter_names=cls.parameter_names,
             parameter_names_required=cls.parameter_names_required,
@@ -804,7 +871,7 @@ class Workflow:
             "migration_hop",
             "supercell_start",
         ]:
-            if primary_input_key in parameters_cleaned.keys():
+            if primary_input_key in parameters_cleaned:
                 # note we grab the deserialized input
                 primary_input = parameters_cleaned.get(primary_input_key, None)
                 break
@@ -853,14 +920,25 @@ class Workflow:
 
         # ---------------------------------------------------------------------
 
-        # STEP 3: Load the directory (and copy over from an old directory if necessary)
+        # STEP 3: Set the run_id
+
+        parameters_cleaned["run_id"] = (
+            parameters_cleaned.get("run_id", None) or cls._get_new_run_id()
+        )
+
+        # ---------------------------------------------------------------------
+
+        # STEP 4: Load the directory (and copy over from an old directory if necessary)
 
         if setup_directory:
             # Start by creating a new directory or grabbing the one given. We create
             # this directory immediately (rather than just passing the name to the
-            # S3Task). We do this because NestedWorkflows often use a parent directory
-            # to organize results.
-            directory = parameters.get("directory", None)
+            # ShellWorkflow). We do this because NestedWorkflows often use a parent directory
+            # to organize results. If no directory was given, the folder is named
+            # after the run_id so it matches the database entry and S3 key.
+            directory = parameters.get("directory", None) or (
+                Path(settings.scratch_dir) / str(parameters_cleaned["run_id"])
+            )
             directory_cleaned = get_directory(directory)
 
             # if this workflow requires input files from a previous directory
@@ -871,20 +949,35 @@ class Workflow:
 
                 # alternatively, the past directory should be stored on the
                 # primary input object. This is the preferred method, but the
-                # previous_directory input parameter takes priority
+                # previous_directory input parameter takes priority.
+                # Note: getattr is used because the primary input may be missing
+                # or a type without a database_object (e.g. Molecule)
+                database_object = getattr(primary_input, "database_object", None)
                 if (
                     not previous_directory
-                    and primary_input.database_object
-                    and hasattr(primary_input.database_object, "directory")
+                    and database_object
+                    and hasattr(database_object, "directory")
                 ):
-                    previous_directory = Path(primary_input.database_object.directory)
+                    previous_directory = Path(database_object.directory)
 
                 # at least one of two inputs above needs to be set
                 if not previous_directory:
-                    raise Exception(
-                        "This workflow requires either an input from a past calculation "
-                        "or a previous_directory set to run but neither was given."
+                    message = (
+                        f"The '{cls.name_full}' workflow needs input files from a "
+                        "previous calculation, but no previous directory was found. "
+                        "Either (1) give a primary input (e.g. a structure) that "
+                        "was loaded from a past calculation in the database, or "
+                        "(2) set the `previous_directory` parameter to the folder "
+                        "that holds those files. Note that `directory` is where "
+                        "the new run is written, not where input files are read from."
                     )
+                    if cls.parent_workflows:
+                        message += (
+                            " This workflow is usually run as part of a parent "
+                            "workflow, so you may want one of these instead: "
+                            f"{', '.join(cls.parent_workflows)}"
+                        )
+                    raise Exception(message)
 
                 # If "True" was given, then we copy over all files except
                 # simmate ones (we have no need for the summaries or error archives)
@@ -917,12 +1010,8 @@ class Workflow:
 
         # ---------------------------------------------------------------------
 
-        # STEP 4: Register the calculation so the user can follow along in the UI
+        # STEP 5: Register the calculation so the user can follow along in the UI
         # and also see which structures/runs have been submitted aready.
-
-        parameters_cleaned["run_id"] = (
-            parameters_cleaned.get("run_id", None) or cls._get_new_run_id()
-        )
 
         calculation = (
             cls._register_calculation(status=status, **parameters_cleaned)
@@ -932,7 +1021,7 @@ class Workflow:
 
         # ---------------------------------------------------------------------
 
-        # STEP 5: Write metadata file for user reference
+        # STEP 6: Write metadata file for user reference
 
         if write_metadata:
             # convert back to json format. We convert back rather than use the original
@@ -996,8 +1085,7 @@ class Workflow:
         unique_id = str(uuid.uuid4())
         return unique_id
 
-    @classmethod
-    @property
+    @classproperty
     def _parameters_to_register(cls) -> list[str]:
         """
         A list of input parameters that should be used to register the calculation.
@@ -1051,7 +1139,7 @@ class Workflow:
         )
 
         # as an extra, the start time is always registered for ALL calc if given
-        if "started_at" in kwargs.keys():
+        if "started_at" in kwargs:
             register_kwargs_cleaned["started_at"] = kwargs["started_at"]
 
         # SPECIAL CASE: The exception to the above is with SOURCE, which needs
@@ -1180,7 +1268,7 @@ class Workflow:
         # SPECIAL CASE: customized workflows have their parameters stored under
         # "input_parameters" instead of the base dict
         # THIS INVOLVES A RECURSIVE CALL TO THIS SAME METHOD
-        if "workflow_base" in parameters.keys():
+        if "workflow_base" in parameters:
             # This is a non-modular import that can cause issues and slower
             # run times. We therefore import lazily.
             from simmate.workflows.utils import get_workflow
@@ -1220,7 +1308,7 @@ class Workflow:
         }
 
         for parameter, target_class in parameter_mappings.items():
-            if parameter in parameters.keys():
+            if parameter in parameters:
                 parameter_orig = parameters.get(parameter, None)
                 parameters_cleaned[parameter] = target_class.from_dynamic(
                     parameter_orig
@@ -1234,15 +1322,16 @@ class Workflow:
         if parameters.get("directory", None):
             parameters_cleaned["directory"] = Path(parameters_cleaned["directory"])
 
-        if parameters.get("source", None):
-            # !!! are there other types I should account for? Maybe I should just
-            # make this a recursive call to catch everything?
-            if isinstance(parameters_cleaned["source"], dict) and parameters_cleaned[
-                "source"
-            ].get("directory", None):
-                parameters_cleaned["source"]["directory"] = Path(
-                    parameters_cleaned["directory"]
-                )
+        # !!! are there other types I should account for? Maybe I should just
+        # make this a recursive call to catch everything?
+        if (
+            parameters.get("source", None)
+            and isinstance(parameters_cleaned["source"], dict)
+            and parameters_cleaned["source"].get("directory", None)
+        ):
+            parameters_cleaned["source"]["directory"] = Path(
+                parameters_cleaned["directory"]
+            )
 
         return parameters_cleaned
 
@@ -1268,8 +1357,7 @@ class Workflow:
     https://jacksund.github.io/simmate/full_guides/workflows/accuracy_ratings/
     """
 
-    @classmethod
-    @property
+    @classproperty
     def median_cost_usdc(cls) -> float:
         """
         Gives the median cost in USDC for all past workflow runs.
@@ -1278,8 +1366,7 @@ class Workflow:
         """
         return None  # TODO
 
-    @classmethod
-    @property
+    @classproperty
     def median_real_time(cls) -> float:
         """
         Gives the median real time in seconds for all past workflow runs. This
@@ -1289,8 +1376,7 @@ class Workflow:
         """
         return None  # TODO
 
-    @classmethod
-    @property
+    @classproperty
     def median_cpu_time(cls) -> float:
         """
         Gives the median CPU time in seconds for all past workflow runs.
@@ -1347,8 +1433,7 @@ class Workflow:
 
     # -------------------------------------------------------------------------
 
-    @classmethod
-    @property
+    @classproperty
     def source_code_link(cls) -> str:
         """
         Gives the link to the source code in github
@@ -1374,6 +1459,7 @@ def workflow(
     app_name: str = "Basic",
     type_name: str = "Toolkit",
     use_database: bool = False,
+    is_api_worker_safe: bool = False,
 ):
     """
     A decorator that converts a function into a workflow class.
@@ -1400,10 +1486,11 @@ def workflow(
             # dynamically create the new Workflow subclass.
             NewClass = type(
                 f"{app_name}__{type_name}__{preset_name}",
-                tuple([Workflow]),
+                (Workflow,),
                 {
                     "run_config": staticmethod(original_function),
                     "use_database": use_database,
+                    "is_api_worker_safe": is_api_worker_safe,
                 },
             )
 

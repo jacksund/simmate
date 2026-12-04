@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-
 from simmate.database.core import DatabaseTable, table_column
 from simmate.database.utils import batch_bulk_create
 
@@ -16,6 +14,7 @@ class ChemblDocument(DatabaseTable):
 
     class Meta:
         db_table = "chembl__documents"
+        verbose_name = "ChEMBL Document"
 
     published_at = table_column.IntegerField(blank=True, null=True)
     """

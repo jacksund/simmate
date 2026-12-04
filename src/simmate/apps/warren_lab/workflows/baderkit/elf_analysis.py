@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-
 from pathlib import Path
 
 from simmate.apps.baderkit.workflows.elf_analysis import (
@@ -18,8 +16,6 @@ class ElfAnalysis__VaspBaderkit__SpinElfAnalysisWarren(Workflow):
     and then carries out an ELF analysis on the resulting charge density.
     Uses the Warren lab r2SCAN settings.
     """
-
-    use_database = False  # nested workflows save to DB instead
 
     @classmethod
     def run_config(

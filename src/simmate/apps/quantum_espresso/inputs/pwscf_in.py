@@ -1,16 +1,13 @@
-# -*- coding: utf-8 -*-
-
 # Alternative implementations of this class from ASE and PyMatGen
 # https://gitlab.com/ase/ase/-/blob/master/ase/io/espresso.py
 # https://github.com/materialsproject/pymatgen/blob/master/pymatgen/io/pwscf.py
 
-import logging
 from pathlib import Path
 
 from pymatgen.core import Lattice
 
 from simmate.toolkit import Structure
-from simmate.utils import str_to_datatype
+from simmate.utils import logger, str_to_datatype
 
 from .k_points import Kpoints
 from .pwscf_in_modifiers import (
@@ -219,7 +216,7 @@ class PwscfInput:
 
         # check for pseudo mappings:
         if not pseudo_mappings:
-            logging.warning(
+            logger.warning(
                 "No pseudopotential mappings were provided. If you are trying to "
                 "use the Simmate defaults (from SSSP), then make sure you have "
                 "ran 'simmate-qe setup sssp' to download the files for you. "
@@ -273,10 +270,8 @@ class PwscfInput:
             if (
                 # empty lines
                 not line
-                or line.startswith("\n")
-                # comment lines
-                or line.startswith("#")
-                or line.startswith("!")
+                # empty or comment lines
+                or line.startswith(("\n", "#", "!"))
                 # end of section
                 or line == "/"
             ):
@@ -363,9 +358,7 @@ class PwscfInput:
 
             # ----------------------
 
-            elif section.startswith("K_POINTS") or section.startswith(
-                "ADDITIONAL_K_POINTS"
-            ):
+            elif section.startswith(("K_POINTS", "ADDITIONAL_K_POINTS")):
                 section_name, *section_mode = section.lower().split()
                 if not section_mode:
                     section_mode = "tpiba"  # using default value
@@ -558,12 +551,15 @@ class PwscfInput:
             kpoints_offset = None
             kpoints_grid = [k["coords"] for k in kpt_parameters["data"]]
             kpoints_weights = [k["weight"] for k in kpt_parameters["data"]]
-        elif kpoints_mode in [
-            "tpiba_b",  # Monkhorst-Pack grid specified in reciprocal lattice units, with a shift.
-            "tpiba_c",  #  Monkhorst-Pack grid specified in reciprocal lattice units, with a different shift.
-            "crystal_b",  # Specify k-points in crystal coordinates with a shift.
-            "crystal_c",  # Specify k-points in crystal coordinates with a different shift.
-        ]:
+        elif (
+            kpoints_mode
+            in [
+                "tpiba_b",  # Monkhorst-Pack grid specified in reciprocal lattice units, with a shift.
+                "tpiba_c",  #  Monkhorst-Pack grid specified in reciprocal lattice units, with a different shift.
+                "crystal_b",  # Specify k-points in crystal coordinates with a shift.
+                "crystal_c",  # Specify k-points in crystal coordinates with a different shift.
+            ]
+        ):
             raise NotImplementedError(
                 f"{kpoints_mode} is not yet supported for k points"
             )

@@ -42,7 +42,7 @@ simmate database update
 
 4. Download all AFLOW datasets:
 ``` shell
-simmate database download aflow
+simmate database load aflow
 ```
 
 --------------------------------------------------------------------------------
@@ -55,7 +55,7 @@ simmate database download aflow
 | Structures | ---        | ---      | `aflow__structures` | `AflowStructure` |
 
 !!! tip
-    Read through [our database guide](/full_guides/database/basic_use.md) to learn how to work with these datasets
+    Read through [our database guide](../full_guides/database/basic_use.md) to learn how to work with these datasets
 
 !!! example
 

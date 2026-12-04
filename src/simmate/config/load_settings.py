@@ -1,4 +1,3 @@
-import logging
 import os
 from functools import cached_property
 from pathlib import Path
@@ -11,6 +10,7 @@ from simmate.utils import (
     deep_update,
     dotdict,
     get_directory,
+    logger,
     str_to_datatype,
 )
 
@@ -39,7 +39,7 @@ class SimmateSettings:
         This handles how `getattr(self, "example")` or `self.example` behaves
         when `example` is not actually defined.
         """
-        if name not in self.final_settings.keys():
+        if name not in self.final_settings:
             raise Exception(f"Unknown property or setting: {name}")
 
         setting = self.final_settings.get(name, None)
@@ -50,6 +50,22 @@ class SimmateSettings:
             return dotdict(setting)
         else:
             return setting
+
+    def reload(self):
+        """
+        Forgets all cached settings, so the next access re-reads them (e.g. after
+        the settings file was edited by the desktop app).
+
+        Note, this does not affect Django settings that were already loaded in
+        this process.
+        """
+        for name, attribute in vars(type(self)).items():
+            # the config directory is set by an env var, not the settings file
+            if isinstance(attribute, cached_property) and name not in [
+                "config_directory",
+                "django_directory",
+            ]:
+                self.__dict__.pop(name, None)
 
     def show_settings(self, user_only: bool = False):
         """
@@ -74,7 +90,7 @@ class SimmateSettings:
         else:
             assert isinstance(settings, dict)  # bug check
 
-        logging.info(f"Writing settings to: '{filename}'")
+        logger.info(f"Writing settings to: '{filename}'")
         with filename.open("w") as file:
             content = yaml.dump(settings)
             file.write(content)
@@ -88,23 +104,18 @@ class SimmateSettings:
 
         # updates are only allowed if we have yaml config. This is bc we dont
         # want to set environment variables perminantly via Simmate.
-        if self.settings_source is None:
-            # default to most-specific config file
-            source = self.config_directory / "settings.yaml"
-        elif isinstance(self.settings_source, Path):
-            source = self.settings_source
-        else:
+        if self.settings_source == "environment variables":
             raise Exception(
                 "Updating your Simmate settings is only allowed when using"
                 f"a YAML config. You are using {self.settings_source}."
             )
 
-        logging.info("Updating the following settings:\n")
+        logger.info("Updating the following settings:\n")
         print(yaml.dump(updates))
 
         final_user_settings = deep_update(self.user_settings, updates)
         self.write_settings(
-            filename=source,
+            filename=self.settings_file,
             settings=final_user_settings,
         )
 
@@ -153,7 +164,6 @@ class SimmateSettings:
                 "simmate.apps.configs.EppoGdConfig",
                 "simmate.apps.configs.EthereumConfig",
                 "simmate.apps.configs.EvolutionConfig",
-                "simmate.apps.configs.InventoryManagementConfig",
                 "simmate.apps.configs.JarvisConfig",
                 "simmate.apps.configs.LabAutomationConfig",
                 "simmate.apps.configs.MaterialsProjectConfig",
@@ -161,7 +171,6 @@ class SimmateSettings:
                 "simmate.apps.configs.PdbConfig",
                 "simmate.apps.configs.PpdbConfig",
                 "simmate.apps.configs.PriceCatalogConfig",
-                "simmate.apps.configs.ProjectManagementConfig",
                 "simmate.apps.configs.QuantumEspressoConfig",
                 "simmate.apps.configs.VaspConfig",
             ],
@@ -171,6 +180,12 @@ class SimmateSettings:
             "scratch_dir": Path.cwd(),
             "client": {
                 "host": "http://127.0.0.1:8000",
+                "api_key": None,
+            },
+            # The Simmate server the desktop app connects to (for its API workers
+            # and chatbot)
+            "desktop": {
+                "api_host": "https://simmate.org",
                 "api_key": None,
             },
             "website": {
@@ -192,17 +207,23 @@ class SimmateSettings:
                     },
                     "github": {"client_id": None, "secret": None},
                 },
-                # These allow server maintainers to override the homepage and profile views, which
+                # These allow server maintainers to override the homepage, profile, and dashboard views, which
                 # is important if they involve loading custom apps/models for their templates.
                 "home_view": None,
                 "profile_view": None,
+                "dashboard_view": None,
                 # Default is for local use, where no redistribution is happening.
                 # Any public server MUST have this set to True.
                 "lock_data_redistribution": True,
                 "data": {
                     "Project Management": [
                         "simmate.apps.project_management.components.ProjectComponent",
+                        "simmate.apps.project_management.components.ProjectComponentComponent",
+                        "simmate.apps.project_management.components.LeaderboardComponent",
                         "simmate.apps.project_management.components.TagComponent",
+                        "simmate.apps.project_management.components.CandidateComponent",
+                        "simmate.apps.project_management.components.MatchupComponent",
+                        "simmate.apps.project_management.components.SponsorshipComponent",
                     ],
                     "Inventory Management": [
                         "simmate.apps.inventory_management.components.SubstanceComponent",
@@ -210,6 +231,8 @@ class SimmateSettings:
                         "simmate.apps.inventory_management.components.BatchComponent",
                         "simmate.apps.inventory_management.components.ContainerComponent",
                         "simmate.apps.inventory_management.components.UsageLogComponent",
+                        "simmate.apps.inventory_management.components.InventoryRequestComponent",
+                        "simmate.apps.inventory_management.components.InventoryRequestListComponent",
                         "simmate.apps.inventory_management.components.StorageLocationComponent",
                     ],
                     "Crystalline Catalogs": [
@@ -251,8 +274,8 @@ class SimmateSettings:
                         "simmate.apps.ethereum.components.EthereumTransactionComponent",
                     ],
                     "Compute Resources": [
-                        "simmate.compute.components.WorkItemComponent",
-                        "simmate.compute.components.SimmateWorkerComponent",
+                        "simmate.website.compute_management.components.WorkItemComponent",
+                        "simmate.website.compute_management.components.SimmateWorkerComponent",
                     ],
                     "Other": [
                         "simmate.apps.eppo_gd.components.EppoCodeComponent",
@@ -384,6 +407,31 @@ class SimmateSettings:
             "materials_project": {
                 "api_key": None,
             },
+            "project_management": {
+                # single-pick application areas. Override this list in your
+                # settings file to fit your company/lab
+                "discipline_options": [
+                    "Batteries & Energy Storage",
+                    "Photovoltaics",
+                    "Catalysis",
+                    "Hydrogen & Fuel Cells",
+                    "Carbon Capture",
+                    "Semiconductors & Electronics",
+                    "Magnetic & Quantum Materials",
+                    "Polymers",
+                    "Coatings & Corrosion",
+                    "Alloys & Structural Materials",
+                    "Membranes & Separations",
+                    "Pharmaceuticals",
+                    "Agrochemicals",
+                    "Flavors, Fragrances & Consumer Products",
+                    "Biomaterials",
+                    "Environmental Chemistry",
+                    "Methods & Software",
+                    "Shared Resources & Infrastructure",
+                    "Other",
+                ],
+            },
             "vasp": {
                 "default_command": "vasp_std > vasp.out",
                 "parallelization": {
@@ -412,6 +460,8 @@ class SimmateSettings:
                 "verify": True,
                 "signature_version": None,
             },
+            # nightly pg_dump uploaded to the private s3 bucket
+            "database_backups": False,
         }
 
     @cached_property
@@ -452,6 +502,15 @@ class SimmateSettings:
         elif source == "environment variables":
             return self._get_env_settings()
 
+    @property
+    def settings_file(self) -> Path:
+        """
+        The YAML file that user settings are read from, or will be saved to.
+        """
+        if isinstance(self.settings_source, Path):
+            return self.settings_source
+        return self.config_directory / "settings.yaml"
+
     @cached_property
     def settings_source(self) -> str | Path:
         """
@@ -477,7 +536,7 @@ class SimmateSettings:
         # 2. check if using environment variables
         prefix = "SIMMATE__"
         env_vars = dict(os.environ)
-        if any(var.startswith(prefix) for var in env_vars.keys()):
+        if any(var.startswith(prefix) for var in env_vars):
             return "environment variables"
 
         # 3. settings.yaml file
@@ -606,6 +665,7 @@ class SimmateSettings:
         "SIMMATE__DATABASE__PORT": int,
         "SIMMATE__CLIENT__HOST": str,
         "SIMMATE__CLIENT__API_KEY": str,
+        "SIMMATE__DESKTOP__CONTRIBUTE": bool,
         "SIMMATE__WEBSITE__ALLOWED_HOSTS": list[str],
         "SIMMATE__WEBSITE__CSRF_TRUSTED_ORIGINS": list[str],
         "SIMMATE__WEBSITE__DATA": dict,
@@ -662,6 +722,7 @@ class SimmateSettings:
         "SIMMATE__S3__REGION": str,
         "SIMMATE__S3__VERIFY": bool,
         "SIMMATE__S3__SIGNATURE_VERSION": str,
+        "SIMMATE__DATABASE_BACKUPS": bool,
     }
 
 

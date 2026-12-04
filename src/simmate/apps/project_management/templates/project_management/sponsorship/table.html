@@ -1,0 +1,36 @@
+{% extends "data_explorer/entries.html" %}
+{# Set `hide_project` when every sponsorship is from the same project (e.g. on a project's page) #}
+{% block table_headers %}
+    {% table_header "id" "ID" min_width=90 %}
+    {% if not hide_project %}
+        {% table_header "project__name" "Project" min_width=100 %}
+    {% endif %}
+    {% table_header "inventory_request_id" "Request" min_width=100 %}
+    <th style="min-width:150px">Substance / Mixture</th>
+    {% table_header "inventory_request__status" "Status" min_width=140 %}
+    {% table_header "percent" min_width=90 %}
+    {% table_header "max_cost" "Max Cost" min_width=100 %}
+    {% table_header "added_by__username" "Added By" min_width=110 %}
+    <th style="min-width:50px">Edit</th>
+{% endblock %}
+{% block table_rows %}
+    <td>{% foreign_key_link entry %}</td>
+    {% if not hide_project %}
+        <td>{% foreign_key_link entry.project "name" %}</td>
+    {% endif %}
+    <td class="text-nowrap">{% foreign_key_link entry.inventory_request %}</td>
+    <td>{% include "inventory_management/dashboard_item.html" with batch=entry.inventory_request %}</td>
+    <td>
+        {% include "inventory_management/inventory_request/for_view/status_bar.html" with status=entry.inventory_request.status %}
+    </td>
+    <td class="text-nowrap">{{ entry.percent|floatformat:"-2" }}%</td>
+    <td class="text-nowrap">
+        {% if entry.max_cost is not None %}
+            ${{ entry.max_cost|floatformat:"-2" }}
+        {% else %}
+            --
+        {% endif %}
+    </td>
+    <td>{{ entry.added_by.username|default:"--" }}</td>
+    {% update_entry_link entry %}
+{% endblock %}

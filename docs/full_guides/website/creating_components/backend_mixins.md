@@ -65,6 +65,39 @@ class ProjectComponent(TableComponent):
     }
 ```
 
+### Permissions
+
+By default, any logged-in user can use every enabled component type. To restrict who can create or update entries, override the `has_permission` classmethod. It receives the user, the component type (e.g. `"create"`, `"update"`, `"update_many"`), and the entry being updated (`None` for types that don't act on one existing entry).
+
+```python
+class ProjectComponent(TableComponent):
+    table = Project
+
+    @classmethod
+    def has_permission(cls, user, component_type, table_entry=None) -> bool:
+        if component_type in ["dashboard", "entries", "entry", "report", "search"]:
+            return True
+        if not user or not user.is_authenticated:
+            return False
+        if user.is_staff:
+            return True
+        # project leaders can edit their own project
+        if component_type == "update":
+            return table_entry.leaders.filter(pk=user.pk).exists()
+        return False
+```
+
+The check runs when the component mounts. A refused user gets a 403 and can't call any of the component's htmx actions. To hide buttons for users without permission, use the `user_can` template tag with either a table entry or a table name:
+
+```html+django
+{% user_can table_entry "update" as can_update %}
+{% if can_update %}
+    <a href="{% url 'data_explorer:table-entry-update' table_entry.table_name table_entry.id %}">Update</a>
+{% endif %}
+
+{% user_can "Tag" "create" as can_create_tag %}
+```
+
 --------------------------
 
 ## Component Mixins
@@ -101,6 +134,26 @@ You can add actions to `self.js_actions` to trigger JavaScript on the frontend a
 ```python
 def my_method(self):
     self.js_actions.append({"type": "alert", "message": "Task completed!"})
+```
+
+### Reading Uploaded Files Yourself
+
+By default, uploaded files are parsed before they reach the component: CSV and Excel (`.xlsx`) files become a pandas `DataFrame` (with column types guessed by pandas) and structure files become a toolkit `Structure`. Table files are detected by their extension first, as browsers send CSV files with differing content types.
+
+To read a file yourself (e.g. to keep every cell as text, or to show read errors to the user), list its input name in `raw_file_inputs`. The file is then given as a Django `UploadedFile`, and its `on_change_hook__<name>` method is called as usual. The `read_table_file` method reads CSV and Excel files the same way as the default, and gives a `ValueError` if a file can't be read.
+
+```python
+class MyComponent(TableComponent):
+    raw_file_inputs = ["my_file"]
+
+    def on_change_hook__my_file(self):
+        file = self.form_data.pop("my_file")
+        try:
+            df = self.read_table_file(file, as_text=True)  # cells kept as text
+        except ValueError as error:
+            self.action_error = str(error)
+            return
+        # ...
 ```
 
 ### Parent-Child Communication

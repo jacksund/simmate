@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-
 from .dataframes import filter_pandas_df, filter_polars_df
 from .files import (
     chunk_read,
@@ -24,5 +22,6 @@ from .other import (
     get_class,
     get_hash_key,
     get_latest_version,
+    logger,
     str_to_datatype,
 )

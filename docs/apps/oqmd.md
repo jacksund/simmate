@@ -40,7 +40,7 @@ simmate database update
 
 4. Download all OQMD datasets:
 ``` shell
-simmate database download oqmd
+simmate database load oqmd
 ```
 
 --------------------------------------------------------------------------------
@@ -52,7 +52,7 @@ simmate database download oqmd
 | Freedom Molecules | ---        | ---      | `oqmd__structures` | `OqmdStructure` |
 
 !!! tip
-    Read through [our database guide](/full_guides/database/basic_use.md) to learn how to work with these datasets
+    Read through [our database guide](../full_guides/database/basic_use.md) to learn how to work with these datasets
 
 !!! example
 

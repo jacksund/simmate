@@ -1,19 +1,14 @@
-# -*- coding: utf-8 -*-
-
 import operator
 from functools import reduce
 
-import pandas
 
-
-def filter_pandas_df(data: pandas.DataFrame, **kwargs) -> pandas.DataFrame:
+def filter_pandas_df(data, **kwargs):  # pandas.DataFrame -> pandas.DataFrame
     """
     Filters a pandas DataFrame using django-like ORM queries
     """
 
     checks = []
     for filter_key, filter_value in kwargs.items():
-
         column_name, metric = (
             filter_key.rsplit("__", 1) if "__" in filter_key else (filter_key, "exact")
         )

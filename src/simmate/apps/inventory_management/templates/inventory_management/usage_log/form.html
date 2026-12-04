@@ -1,19 +1,120 @@
 {% extends "htmx/form_base.html" %}
 {% block form %}
     {% include "data_explorer/general_search_options.html" %}
-    <div class="container mt-4 border border-3 border-secondary rounded py-2">
-        <h3>
-            <span class="badge bg-secondary">1. Usage Information</span>
-        </h3>
-        <div class="row">
-            <div class="col-md-4">{% htmx_number_input name="container_id" label="Container ID" %}</div>
-            <div class="col-md-4">{% htmx_number_input name="amount_removed" label="Amount Removed" %}</div>
-        </div>
-        <div class="row">
-            <div class="col-12">
-                {% htmx_text_area name="comments" label="Comments" placeholder="Notes on what the material was used for..." %}
+    {% if component.component_type == "create" %}
+        {% include "core/basic_elements/required_note.html" %}
+        {# Each section is colored by whether it is done, active, or waiting (see `section_states`) #}
+        {% with states=component.section_states container=component.source_container %}
+            {# Container: found by scanning its barcode or typing its ID #}
+            {% with state=states.container %}
+                <div class="container mt-4 border border-3 rounded p-3 {% if state == "done" %}border-success{% elif state == "active" %}border-primary{% elif state == "waiting" %}border-secondary-subtle bg-body-tertiary{% else %}border-secondary{% endif %}">
+                    {% include "inventory_management/for_form/section_heading.html" with title="1. Container" %}
+                    {% if container %}
+                        {# The container, in the same compact card as the container form's chemical and location #}
+                        {% with batch=container.batch %}
+                            <div class="card mx-auto text-center"
+                                 style="width: fit-content;
+                                        max-width: 100%;
+                                        min-width: min(20rem, 100%)">
+                                <div class="card-body">
+                                    <span class="badge bg-secondary">Container</span>
+                                    <h5 class="mt-2 mb-1">
+                                        {% foreign_key_link container open_in_new=True %}
+                                        {% if batch %}<span class="text-muted">· {% foreign_key_link batch open_in_new=True %}</span>{% endif %}
+                                    </h5>
+                                    {% with item=batch.mixture|default:batch.substance %}
+                                        {% if item %}
+                                            <div>
+                                                {% foreign_key_link item open_in_new=True %}
+                                                {% if item.common_name %}<span class="text-muted">· {{ item.common_name }}</span>{% endif %}
+                                            </div>
+                                        {% endif %}
+                                    {% endwith %}
+                                    <div class="small text-muted mt-1">
+                                        {% if container.current_amount is not None %}
+                                            {{ container.current_amount|floatformat:"-3" }} {{ container.amount_units|default:"" }}
+                                        {% else %}
+                                            --
+                                        {% endif %}
+                                        remaining · {{ container.location.name|default:"no location" }}
+                                    </div>
+                                    {% if container.is_depleted %}
+                                        <div class="mt-1">{% status_badge "depleted" "secondary" %}</div>
+                                    {% endif %}
+                                    <div class="mt-3">
+                                        {% htmx_button method_name="clear_container" label="Change" icon="arrow-left" theme="outline-secondary" small=True grouped=True %}
+                                    </div>
+                                </div>
+                            </div>
+                        {% endwith %}
+                    {% else %}
+                        <div class="row">
+                            <div class="col-md-6">
+                                {% htmx_text_input name="container_lookup" label="Container ID or Barcode" placeholder="scan or type, e.g. C-1234" defer=False required=True %}
+                            </div>
+                        </div>
+                        {% if component.form_data.container_lookup %}
+                            {% alert theme="danger" message="No container was found with this barcode or ID." %}
+                        {% endif %}
+                    {% endif %}
+                </div>
+            {% endwith %}
+            {# Usage: hidden until the container is found #}
+            {% with state=states.usage %}
+                <div class="container mt-4 border border-3 rounded p-3 {% if state == "done" %}border-success{% elif state == "active" %}border-primary{% elif state == "waiting" %}border-secondary-subtle bg-body-tertiary{% else %}border-secondary{% endif %}">
+                    {% include "inventory_management/for_form/section_heading.html" with title="2. Usage" %}
+                    {% if state == "waiting" %}
+                        <p class="text-muted mb-0">Find the container first.</p>
+                    {% else %}
+                        <div class="row">
+                            <div class="col-md-4">
+                                {% if container.amount_units %}
+                                    {% htmx_number_input name="amount_removed" label="Amount Removed ("|add:container.amount_units|add:")" defer=False required=True %}
+                                {% else %}
+                                    {% htmx_number_input name="amount_removed" label="Amount Removed" defer=False required=True %}
+                                {% endif %}
+                            </div>
+                            <div class="col-md-4">
+                                {% htmx_number_input name="destination_batch_id" label="Destination Batch ID" placeholder="the batch this was used to make" is_int=True %}
+                            </div>
+                            <div class="col-md-4">
+                                {% htmx_checkbox name="mark_depleted" label="Container Is Now Empty" side_text="Mark the container as depleted" %}
+                            </div>
+                        </div>
+                        <div class="row">
+                            <div class="col-12">
+                                {% htmx_text_area name="comments" label="Comments" placeholder="Notes on what the material was used for..." %}
+                            </div>
+                        </div>
+                    {% endif %}
+                </div>
+            {% endwith %}
+            {# The usage section is only done once all of the sections are #}
+            {% if states.usage == "done" %}
+                <div class="text-center pt-2">
+                    {% for error in component.form_errors %}
+                        {% alert message=error theme="danger" %}
+                    {% endfor %}
+                    {% htmx_button method_name="submit_form" label="Log Usage" icon="check-circle" %}
+                </div>
+            {% else %}
+                <p class="text-center text-muted mt-3">Complete each section above to log this usage.</p>
+            {% endif %}
+        {% endwith %}
+    {% else %}
+        <div class="container mt-4 border border-3 border-secondary rounded p-3">
+            {% include "inventory_management/for_form/section_heading.html" with title="1. Usage Information" %}
+            <div class="row">
+                <div class="col-md-4">{% htmx_number_input name="source_container_id" label="Source Container ID" %}</div>
+                <div class="col-md-4">{% htmx_number_input name="amount_removed" label="Amount Removed" %}</div>
+                <div class="col-md-4">{% htmx_number_input name="destination_batch_id" label="Destination Batch ID" %}</div>
+            </div>
+            <div class="row">
+                <div class="col-12">
+                    {% htmx_text_area name="comments" label="Comments" placeholder="Notes on what the material was used for..." %}
+                </div>
             </div>
         </div>
-    </div>
-    {% include "data_explorer/dynamic_submit_button.html" %}
+        {% include "data_explorer/dynamic_submit_button.html" %}
+    {% endif %}
 {% endblock %}

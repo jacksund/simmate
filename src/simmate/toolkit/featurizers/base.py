@@ -1,8 +1,5 @@
-# -*- coding: utf-8 -*-
-
 import numpy
 import pandas
-from rich.progress import track
 
 from simmate.toolkit import Molecule
 from simmate.utils import dispatch
@@ -36,6 +33,8 @@ class Featurizer:
 
     @classmethod
     def _featurize_dynamic(cls, molecule, **kwargs):
+        if molecule is None:
+            return None
         if not isinstance(molecule, Molecule):
             molecule = Molecule.from_dynamic(molecule)
         return cls.featurize(molecule, **kwargs)
@@ -50,6 +49,9 @@ class Featurizer:
     ) -> list:
         """
         Generates fingerprints for a list of molecules in a serial or parallel manner.
+
+        Entries that are None give None (only supported when
+        `dataframe_format="list"`).
         """
         features = dispatch(
             molecules,

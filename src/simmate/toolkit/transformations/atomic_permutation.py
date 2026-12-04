@@ -1,11 +1,8 @@
-# -*- coding: utf-8 -*-
-
-import logging
-
 from numpy.random import choice, randint
 from pymatgen.analysis.structure_matcher import StructureMatcher
 
 from simmate.toolkit.transformations.base import Transformation
+from simmate.utils import logger
 
 
 class AtomicPermutation(Transformation):
@@ -18,7 +15,7 @@ class AtomicPermutation(Transformation):
     ninput = 1
     allow_parallel = False
 
-    #!!! should I add an option for distribution of exchange number? Potentially
+    # !!! should I add an option for distribution of exchange number? Potentially
     # use creation.vector objects?
     # USPEX states that they do this - and select from a normal distribution
 
@@ -39,10 +36,10 @@ class AtomicPermutation(Transformation):
                 "only has one element type!!"
             )
             return False
-        #!!! add another elif for when all sites are equivalent and atomic
+        # !!! add another elif for when all sites are equivalent and atomic
         # permutation cannot create a new structure
 
-        #!!! when doing multiple exchanges, I do not check to see if an exchange
+        # !!! when doing multiple exchanges, I do not check to see if an exchange
         # has been done before - I can change this though
         # Therefore one exchange could undo another and we could be back where
         # we started. There are also scenarios where all sites are equivalent
@@ -88,7 +85,7 @@ class AtomicPermutation(Transformation):
 
         # if we make it this far, then we hit our max_attempts limit without
         # making a new structure therefore, we failed the mutation
-        logging.warning(
+        logger.warning(
             "Failed to make a new structure that is different from the original"
         )
         return False

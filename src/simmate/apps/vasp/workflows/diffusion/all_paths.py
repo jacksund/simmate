@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-
 from pathlib import Path
 
 from simmate.toolkit import Structure
@@ -29,7 +27,7 @@ class NebAllPathsWorkflow(Workflow):
 
     ```
     # note, folder names will match the workflow used
-    simmate-task-12345
+    d8a785e1-e344-463a-bede-0e7b3da7bab6  # the run_id
         ├── bulk relaxation
         ├── bulk static-energy
         ├── migration hop 00
@@ -46,6 +44,7 @@ class NebAllPathsWorkflow(Workflow):
     ```
     """
 
+    use_database = True
     update_database_from_results = False
 
     bulk_relaxation_workflow: Workflow = None
@@ -114,7 +113,7 @@ class NebAllPathsWorkflow(Workflow):
 
         # Run NEB single_path workflow for all these.
         for i, hop in enumerate(migration_hops):
-            result = cls.single_path_workflow.run(
+            cls.single_path_workflow.run(
                 # !!! The hop object gives an ugly output. Should I use the
                 # database dictionary instead?
                 migration_hop=hop,

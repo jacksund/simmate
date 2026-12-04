@@ -1,11 +1,8 @@
-# -*- coding: utf-8 -*-
-
-import logging
-
 from numpy.random import choice
 
 from simmate.toolkit import Composition, Structure
 from simmate.toolkit.creators.structure.base import StructureCreator
+from simmate.utils import logger
 
 
 class PyXtalStructure(StructureCreator):
@@ -32,7 +29,7 @@ class PyXtalStructure(StructureCreator):
         except ModuleNotFoundError:
             raise ModuleNotFoundError(
                 "You must have PyXtal installed to use PyXtalStructure. "
-                "Install it with 'pip install pyxtal'"
+                "Install it with `uv pip install pyxtal`"
             )
 
         # save the module for reference below
@@ -52,7 +49,7 @@ class PyXtalStructure(StructureCreator):
         self.default_lattice = default_lattice
         # TODO: I need to allow the user to specify the tolerance matrix
         if tolerance_matrix:
-            logging.warning(
+            logger.warning(
                 "Simmate's wrapper for PyXtal does not currently support "
                 "setting the tolerance matrix for PyXtal's random_crystal()."
             )
@@ -93,10 +90,10 @@ class PyXtalStructure(StructureCreator):
                 # tm=<pyxtal.crystal.Tol_matrix object> # not supported yet
             )
 
-        except Comp_CompatibilityError as exception:
+        except Comp_CompatibilityError:
             # if the user wanted this spacegroup, raise the error
             if requested_spacegroup:
-                raise exception
+                raise
             # otherwise remove the spacegroup from our allowed list
             self.spacegroup_options.remove(spacegroup)
             # And retry. Note: recursion is a shortcut here, but shouldn't

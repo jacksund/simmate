@@ -45,7 +45,7 @@ simmate database update
 
 4. Download all PDB datasets:
 ``` shell
-simmate database download ppdb
+simmate database load ppdb
 ```
 
 --------------------------------------------------------------------------------
@@ -57,7 +57,7 @@ simmate database download ppdb
 | Molecules        | ---        | ---      | `ppdb__molecules` | `PpdbMolecule`  |
 
 !!! tip
-    Read through [our database guide](/full_guides/database/basic_use.md) to learn how to work with these datasets
+    Read through [our database guide](../full_guides/database/basic_use.md) to learn how to work with these datasets
 
 !!! example
 

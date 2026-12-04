@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-
 import inspect
 import math
 from functools import cache
@@ -7,6 +5,7 @@ from pathlib import Path
 
 import numpy
 import plotly.graph_objects as plotly_go
+from django.utils.functional import classproperty
 from plotly.subplots import make_subplots
 
 from simmate.toolkit import Structure
@@ -31,8 +30,6 @@ class StagedWorkflow(Workflow):
     subworkflow_names = []  # The names of the workflows
 
     files_to_copy = []  # Files that should be copied from one run to the next
-
-    use_database = False
 
     @classmethod
     def run_config(
@@ -82,9 +79,8 @@ class StagedWorkflow(Workflow):
             "lattice_stress": getattr(result, "lattice_stress", None),
         }
 
-    @classmethod
-    @property
-    @cache
+    @classproperty
+    @cache  # noqa: B019
     def subworkflows(cls):
         # import locally to avoid circular import
         from simmate.workflows.utils import get_workflow
@@ -94,9 +90,8 @@ class StagedWorkflow(Workflow):
             for name in cls.subworkflow_names
         ]
 
-    @classmethod
-    @property
-    @cache
+    @classproperty
+    @cache  # noqa: B019
     def subworkflow_tables(cls):
         return list(
             dict.fromkeys(subflow.database_table for subflow in cls.subworkflows)
@@ -179,7 +174,8 @@ class StagedSeriesConvergence(PlotlyFigure):
             )
 
             # add a line for y=x for added visualization
-            valid_vals = [v for v in xs + ys if v is not None and v == v]
+            # (`v == v` is False for NaN)
+            valid_vals = [v for v in xs + ys if v is not None and v == v]  # noqa: PLR0124
             if valid_vals:
                 x_min, x_max = min(valid_vals), max(valid_vals)
                 figure.add_trace(
@@ -232,7 +228,8 @@ class StagedSeriesHistogram(PlotlyFigure):
             diffs = []
             for series in all_energy_series:
                 v1, v2 = series[i], series[i + 1]
-                if v1 is not None and v2 is not None and v1 == v1 and v2 == v2:
+                # (`v == v` is False for NaN)
+                if v1 is not None and v2 is not None and v1 == v1 and v2 == v2:  # noqa: PLR0124
                     diffs.append(v2 - v1)
 
             figure.add_trace(
@@ -240,7 +237,7 @@ class StagedSeriesHistogram(PlotlyFigure):
                     x=diffs,
                     name=(
                         f"{workflow.subworkflows[i].name_full} "
-                        f"--> {workflow.subworkflows[i+1].name_full}"
+                        f"--> {workflow.subworkflows[i + 1].name_full}"
                     ),
                 )
             )

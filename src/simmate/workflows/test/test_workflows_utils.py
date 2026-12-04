@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-
 import pytest
 
 from simmate.conftest import copy_test_files
@@ -19,6 +17,7 @@ def test_get_workflow_types():
     assert get_all_workflow_types() == [
         # "cluster-expansion",
         # "bad-elf-analysis",
+        "candidate-debate",
         "customized",
         "diffusion",
         "dynamics",
@@ -40,6 +39,8 @@ def test_list_of_all_workflows():
         # "bad-elf-analysis.badelf.badelf",
         # "bad-elf-analysis.badelf.badelf-hse",
         # "bad-elf-analysis.badelf.badelf-pbesol",
+        "candidate-debate.llm.matchup",
+        "candidate-debate.llm.tournament",
         "customized.toolkit.user-config",
         "diffusion.vasp.neb-all-paths-mit",
         # "diffusion.vasp.neb-all-paths-warren-lab",
@@ -57,6 +58,7 @@ def test_list_of_all_workflows():
         "electronic-structure.vasp.matproj-density-of-states-hse",
         "electronic-structure.vasp.matproj-full",
         "electronic-structure.vasp.matproj-hse-full",
+        "maintenance.postgres.backup-to-s3",
         "maintenance.postgres.pg-dump",
         # "nested.vasp.warren-lab-relaxation-static-hse-hse",
         # "nested.vasp.warren-lab-relaxation-static-pbe-hse",
@@ -190,8 +192,6 @@ from simmate.workflows import Workflow
 
 class Example__Python__MyFavoriteSettings(Workflow):
 
-    use_database = False  # we don't have a database table yet
-
     @staticmethod
     def run_config(**kwargs):
         print("This workflow doesn't do much")
@@ -216,12 +216,17 @@ def test_get_unique_paramters():
     assert get_unique_parameters() == [
         "angle_tolerance",
         "atoms_to_print",
+        "candidate_a_id",
+        "candidate_b_id",
         "charge_file",
         "chemical_system",
         "command",
         "composition",
         "compress_output",
         "data_only",
+        "days_to_keep",
+        "debate_tags",
+        "delete_output",
         "diffusion_analysis_id",
         "directory",
         "directory_new",
@@ -232,7 +237,9 @@ def test_get_unique_paramters():
         "fitness_field",
         "input_parameters",
         "is_restart",
+        "leaderboard_id",
         "max_atoms",
+        "max_matchups",
         "max_path_length",
         "max_stoich_factor",
         "max_supercell_atoms",
@@ -253,6 +260,7 @@ def test_get_unique_paramters():
         "relax_bulk",
         "relax_endpoints",
         "run_id",
+        "s3_prefix",
         "schema_only",
         "search_id",
         "selector_kwargs",
@@ -276,6 +284,8 @@ def test_get_unique_paramters():
         "temperature_start",
         "time_step",
         "updated_settings",
+        "upload_output",
+        "user_id",
         "vacancy_mode",
         "validator_kwargs",
         "validator_name",
@@ -296,6 +306,7 @@ def test_load_results_from_directories(tmp_path):
 
 
 def test_archive_old_runs(tmp_path):
+    import uuid
     from pathlib import Path
 
     from simmate.workflows.utils import archive_old_runs
@@ -306,9 +317,14 @@ def test_archive_old_runs(tmp_path):
         test_folder="to_archive",
     )
 
+    # runs are named by their run_id (the simmate-task-* fixtures are legacy)
+    run_id = str(uuid.uuid4())
+    (tmp_path / run_id).mkdir()
+
     archive_old_runs(tmp_path, time_cutoff=0)
     assert (tmp_path / "simmate-task-1.zip").exists()
     assert (tmp_path / "simmate-task-2.zip").exists()
+    assert (tmp_path / f"{run_id}.zip").exists()
 
 
 def test_make_error_archive(tmp_path):

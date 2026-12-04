@@ -11,7 +11,7 @@ Every time you submit a workflow for "cloud" execution, Simmate creates a **Work
 
 - The function to be executed (serialized using `cloudpickle`).
 - The input arguments and keyword arguments.
-- Metadata like `status` (Pending, Running, Finished, etc.) and `tags`.
+- Metadata like `status` (Pending, Running, Completed, etc.) and `tags`.
 
 
 The database acts as the single source of truth and the communication bridge between different computers.
@@ -27,7 +27,7 @@ A `SimmateWorker` is a process that sits on a compute resource and waits for wor
 1. Poll the database for any `Pending` WorkItems.
 2. If it finds one (and it matches its `tags`), it marks it as `Running`.
 3. It downloads the task, executes it, and captures the result.
-4. It saves the result back to the database and marks the WorkItem as `Finished` or `Errored`.
+4. It saves the result back to the database and marks the WorkItem as `Completed` or `Failed`.
 
 ---
 
@@ -75,7 +75,7 @@ elif workitem.is_pending():
 result = workitem.result()
 ```
 
-If you need to stop a job that is still `Pending`, you can use `workitem.cancel()`. Jobs that are already `Running` or `Finished` cannot be canceled.
+If you need to stop a job that is still `Pending`, you can use `workitem.cancel()`. Jobs that are already `Running` or `Completed` cannot be canceled.
 
 ### From the CLI
 Use the `run-cloud` command followed by your workflow name and inputs (either as arguments or a YAML file).
@@ -94,22 +94,22 @@ Once jobs are submitted, they stay in the `Pending` state until a worker picks t
 A persistent worker will stay alive and continue to check for new jobs indefinitely.
 
 ```bash
-simmate compute start-worker
+simmate compute worker start
 ```
 
 ### Starting a "Single-Flow" Worker
 A "single-flow" worker will pull **one** job from the queue, execute it, and then shut down. If the queue is empty, it shuts down immediately. This is highly recommended as a best practice for HPC clusters where you submit many individual jobs to a scheduler like SLURM.
 
 ```bash
-simmate compute start-worker --nitems-max 1 --close-on-empty-queue
+simmate compute worker start --nitems-max 1 --close-on-empty-queue
 ```
 
 ### Starting a Local Cluster
-If you are on a powerful workstation and want to start multiple workers at once, use the `start-cluster` command.
+If you are on a powerful workstation and want to start multiple workers at once, use the `cluster start` command.
 
 ```bash
 # Starts 4 workers on your local machine
-simmate compute start-cluster 4 --type local
+simmate compute cluster start 4 --type local
 ```
 
 ---

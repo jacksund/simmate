@@ -1,7 +1,3 @@
-# -*- coding: utf-8 -*-
-
-import logging
-
 from numpy.random import choice, randint
 from rich.progress import track
 
@@ -12,6 +8,7 @@ from simmate.toolkit.symmetry.wyckoff import (
     loadAsymmetricUnitData,
     loadWyckoffData,
 )
+from simmate.utils import logger
 
 
 class RandomWySites:
@@ -70,16 +67,16 @@ class RandomWySites:
         # done with this system.
         self.lazily_generate_combinations = lazily_generate_combinations
         if not lazily_generate_combinations:
-            logging.info("Generating Wyckoff combinations for every spacegroup")
+            logger.info("Generating Wyckoff combinations for every spacegroup")
             for spacegroup in track(self.spacegroup_options):
                 self._setup_spacegroup_wyckoff_generator(
                     spacegroup,
                     show_logging=False,
                 )
-            logging.info("Done.")
+            logger.info("Done.")
 
         # below, I'll need to repeatedly reference wy_data
-        #!!! I want to find a better way of loading wy_data - maybe load
+        # !!! I want to find a better way of loading wy_data - maybe load
         # only data for spacegroup_options?
         self.wy_data = loadWyckoffData().values
 
@@ -205,7 +202,7 @@ class RandomWySites:
 
             # Make sure the spacegroup is valid for the given composition
             if spacegroup in self.spacegroups_invalid:
-                logging.warning(
+                logger.warning(
                     f"Spacegroup {spacegroup} is invalid for {self.composition}"
                 )
                 return False
@@ -216,12 +213,12 @@ class RandomWySites:
         self, spacegroup: int, show_logging: bool = True
     ):
         if show_logging:
-            logging.info(
+            logger.info(
                 f"Generating possible wyckoff combinations for spacegroup {spacegroup}"
             )
         sg_combo_data = findValidWyckoffCombos(self.stoichiometry, spacegroup)
         if show_logging:
-            logging.info("Done generating combinations.")
+            logger.info("Done generating combinations.")
         # If the spacegroup + stoich combination has no valid combinations,
         # the generator will not work
         if not sg_combo_data["ValidCombinations"]:
@@ -254,7 +251,7 @@ class RandomWySites:
 
         # if any extra_conditions were provided by the user, we want to
         # combine them with the asym conditions
-        if "extra_conditions" in self.coords_gen_options.keys():
+        if "extra_conditions" in self.coords_gen_options:
             all_bounds = self.coords_gen_options["extra_conditions"] + asym_bounds
             final_options.update({"extra_conditions": all_bounds})
         # otherwise, the asym_bounds are the only boundry conditions for
@@ -273,7 +270,7 @@ class RandomWySites:
 
 
 # Grab the boundry conditions for the asymmetric unit of a spacegroup's unitcell
-def asymmetric_unit_boundries(spacegroup, asym_data=loadAsymmetricUnitData()):
+def asymmetric_unit_boundries(spacegroup, asym_data=loadAsymmetricUnitData()):  # noqa: B008
     # spacegroup = spacegroup that we are interested in
     # asym_data = result of loadAsmmetricUnitData() - this is in the header for speed reasons
 
