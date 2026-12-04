@@ -1,11 +1,9 @@
-# -*- coding: utf-8 -*-
-
-import logging
 import shutil
 from collections import defaultdict
 from pathlib import Path
 
 import polars
+from django.utils.functional import classproperty
 
 from simmate.config import settings
 from simmate.utils import (
@@ -14,6 +12,7 @@ from simmate.utils import (
     filter_polars_df,
     get_chunk_key,
     get_directory,
+    logger,
 )
 
 from .utils import update_column
@@ -70,8 +69,7 @@ class Datastore:
 
     # file/dir names
 
-    @classmethod
-    @property
+    @classproperty
     def base_directory(cls) -> Path:
         """
         Path object of the directory where all datastore components (live, staging, old) are stored.
@@ -88,34 +86,29 @@ class Datastore:
 
         return get_directory(path)
 
-    @classmethod
-    @property
+    @classproperty
     def directory(cls) -> Path:
         """
         Alias for base_directory for backwards compatibility.
         """
         return cls.base_directory
 
-    @classmethod
-    @property
+    @classproperty
     def live_directory(cls) -> Path:
         """Directory for active parquet chunk files."""
         return cls.base_directory / "live"
 
-    @classmethod
-    @property
+    @classproperty
     def staging_directory(cls) -> Path:
         """Directory for staging new/updated parquet chunk files."""
         return get_directory(cls.base_directory / "staging")
 
-    @classmethod
-    @property
+    @classproperty
     def old_directory(cls) -> Path:
         """Directory for backing up previous live parquet chunk files."""
         return cls.base_directory / "old"
 
-    @classmethod
-    @property
+    @classproperty
     def chunk_files(cls) -> list[Path]:
         """
         Returns a sorted list of existing parquet chunk files in the live directory.
@@ -123,8 +116,7 @@ class Datastore:
         chunk_files = [f for f in cls.live_directory.rglob("*.parquet") if f.is_file()]
         return sorted(chunk_files, key=lambda f: f.name)
 
-    @classmethod
-    @property
+    @classproperty
     def chunk_files_wildcard(cls) -> Path:
         """
         Wildcard path object for the live directory + all parquet files in it.
@@ -140,7 +132,7 @@ class Datastore:
         directory to old.
         """
         if not any(cls.staging_directory.iterdir()):
-            logging.warning("Staging directory is empty. Nothing to promote.")
+            logger.warning("Staging directory is empty. Nothing to promote.")
             return
 
         # 1. Remove old_directory if it exists
@@ -205,8 +197,7 @@ class Datastore:
 
     # -------------------------------------------------------------------------
 
-    @classmethod
-    @property
+    @classproperty
     def lf(cls) -> polars.LazyFrame:
         """
         Returns a polars.LazyFrame for the datastore using scan_parquet.
@@ -378,7 +369,7 @@ class Datastore:
             ),
             mkdir=True,
         )
-        logging.info("Repartition complete!")
+        logger.info("Repartition complete!")
 
     @classmethod
     def repartition_slow(
@@ -393,7 +384,7 @@ class Datastore:
         """
 
         if partition_values is None:
-            logging.info(f"Looking up distinct values for {partition_column}...")
+            logger.info(f"Looking up distinct values for {partition_column}...")
             partition_values = (
                 cls.lf.select(partition_column)
                 .unique()
@@ -405,7 +396,7 @@ class Datastore:
             output_dir = cls.staging_directory / f"{partition_column}={val}"
             output_path = output_dir / "combined.parquet"
             if output_path.exists():
-                logging.info(f"Skipping {partition_column}={val} - already done.")
+                logger.info(f"Skipping {partition_column}={val} - already done.")
                 return
 
             output_dir.mkdir(parents=True, exist_ok=True)
@@ -413,11 +404,11 @@ class Datastore:
             df = cls.lf.filter(polars.col(partition_column) == val).collect()
 
             if len(df) == 0:
-                logging.info(f"Skipping {partition_column}={val} - no rows found.")
+                logger.info(f"Skipping {partition_column}={val} - no rows found.")
                 return
 
             df.write_parquet(output_path, compression=cls.compression_mode)
-            logging.info(f"Repartitioned {partition_column}={val} | Rows: {len(df):,}")
+            logger.info(f"Repartitioned {partition_column}={val} | Rows: {len(df):,}")
 
         dispatch(
             partition_values,
@@ -441,7 +432,7 @@ class Datastore:
         """
 
         batches = list(chunk_list(cls.chunk_files, batch_size))
-        logging.info(f"repartition_batched: {len(batches)} batches of ≤{batch_size}")
+        logger.info(f"repartition_batched: {len(batches)} batches of ≤{batch_size}")
 
         def _make_provider(batch_idx: int):
             batch_name = f"batch_{batch_idx:06d}.parquet"
@@ -456,7 +447,7 @@ class Datastore:
 
         for i, batch in enumerate(batches):
             if any(cls.staging_directory.rglob(f"batch_{i:06d}.parquet")):
-                logging.info(f"Skipping batch {i + 1}/{len(batches)} - already done")
+                logger.info(f"Skipping batch {i + 1}/{len(batches)} - already done")
                 continue
 
             polars.scan_parquet([str(f) for f in batch]).sink_parquet(
@@ -467,9 +458,9 @@ class Datastore:
                 ),
                 mkdir=True,
             )
-            logging.info(f"Batch {i + 1}/{len(batches)} complete")
+            logger.info(f"Batch {i + 1}/{len(batches)} complete")
 
-        logging.info(
+        logger.info(
             "repartition_batched complete! Run consolidate_staging() then promote_staging()."
         )
 
@@ -504,18 +495,18 @@ class Datastore:
 
             combined_path = partition_dir / "combined.parquet"
             if combined_path.exists():
-                logging.info(f"Skipping {partition_dir.name} - already consolidated")
+                logger.info(f"Skipping {partition_dir.name} - already consolidated")
                 continue
 
             df = polars.read_parquet(batch_files)
             df.write_parquet(combined_path, compression=cls.compression_mode)
             for f in batch_files:
                 f.unlink()
-            logging.info(
+            logger.info(
                 f"Consolidated {len(batch_files)} batch files → {partition_dir.name}/combined.parquet ({len(df):,} rows)"
             )
 
-        logging.info("consolidate_staging complete! Run promote_staging() to go live.")
+        logger.info("consolidate_staging complete! Run promote_staging() to go live.")
 
     # -------------------------------------------------------------------------
 

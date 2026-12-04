@@ -1,15 +1,17 @@
-# -*- coding: utf-8 -*-
-
 import re
+import threading
+from pathlib import Path
 from typing import get_args, get_origin
 
 import numpy
 import pandas
 from cachetools import LRUCache
+from django.core.exceptions import PermissionDenied
 from django.http import HttpRequest, HttpResponse, HttpResponseRedirect, JsonResponse
 from django.shortcuts import render
+from django.utils.functional import classproperty
 
-from simmate.toolkit import Molecule, Structure
+from simmate.toolkit import Structure
 from simmate.utils import dotdict, str_to_datatype
 from simmate.website.utils import parse_request_get
 
@@ -17,9 +19,15 @@ from .utils import get_uuid_starting_with_letter, htmx_redirect
 
 LOCAL_COMPONENT_CACHE = LRUCache(maxsize=10_000)
 
+LOCAL_COMPONENT_CACHE_LOCK = threading.Lock()
+"""
+cachetools caches are not thread-safe (even `get` reorders an LRUCache), so
+all access goes through this lock. Needed when the server handles requests in
+threads (e.g. `gunicorn --threads 4`).
+"""
+
 
 class HtmxComponent:
-
     # Prevents Django from instantiating this class when accessing class attributes in templates
     # (e.g., when accessing `dataset.table` where `dataset` is an uninstantiated HtmxComponent)
     do_not_call_in_templates = True
@@ -27,6 +35,13 @@ class HtmxComponent:
     template_name: str = None
 
     component_type: str = None
+
+    refresh_interval: str = None
+    """
+    If set (e.g. "5s" or "1m"), the component will automatically re-render
+    itself on this interval. Polling pauses while the browser tab is hidden.
+    Requires the template to extend "htmx/form_base.html".
+    """
 
     # -------------------------------------------------------------------------
 
@@ -40,6 +55,13 @@ class HtmxComponent:
 
     js_actions: list[dict] = None
 
+    action_error: str = ""
+    action_message: str = ""
+    """
+    Result of the last action method, shown by "htmx/partials/action_alert.html".
+    Both are cleared at the start of every request.
+    """
+
     inital_context: dict = None
 
     request: HttpRequest = None  # overwritten on each new ajax call
@@ -52,6 +74,11 @@ class HtmxComponent:
         # from cache using the component_id
         self.component_id = get_uuid_starting_with_letter()
         self.form_data = {}
+        # so that mount hooks can queue js actions for the first render
+        self.js_actions = []
+        # Requests for one component are handled one at a time, as they all
+        # modify this same object (see `handle_request`)
+        self._request_lock = threading.Lock()
         self.initial_context = context
         self.request = (
             getattr(context, "request", None) if context else None
@@ -77,48 +104,71 @@ class HtmxComponent:
         request: HttpRequest,
         method_name: str = None,
     ) -> HttpResponse:
-
-        self.request = request  # for easy access elsewhere
-
-        self.js_actions = []  # reset as to not repeat last request's actions
-
-        self.pre_parse()
-        self.post_data = self.parse_post_data()
-        self.post_parse()
-
-        # we could just do...
-        #   self.form_data.update(self.post_data)
-        # but we want to call any `on_change_hook__example_col` methods if they
-        # are present and the value changed
-        for key, new_value in self.post_data.items():
-            self.update_form(key, new_value)
-
-        if method_name:
-            method = getattr(self, method_name)
-            method_kwargs = parse_request_get(self.request)
-            response = method(**method_kwargs)
-        else:
-            response = self.process()
-
-        # response is typically None, meaning we defer to rendering the component
-        # template again. But in some cases, it can return a JsonResponse, a URL,
-        # or some html that takes priority
-        if isinstance(response, JsonResponse):
-            return response
-        elif isinstance(response, HttpResponseRedirect):
-            # convert to special redirect htmx response
-            return htmx_redirect(response.url)
-        # elif isinstance(response, str):  # DISABLED -- need better check
-        #     return htmx_redirect(response)  # redirect to url
-        elif response is not None:
-            return response  # could be Http, html or something else
-        else:
-            # None returned, meaning we re-render the whole component template
-            return render(
-                request,
-                self.template_name,
-                self.get_context(),
+        # `method_name` comes straight from the URL, so only action methods are
+        # allowed. Private methods and the base class's own machinery are not
+        # (e.g. calling `handle_request` would deadlock on `_request_lock`)
+        if method_name and (
+            method_name.startswith("_")
+            or (
+                hasattr(HtmxComponent, method_name)
+                and method_name not in ["refresh", "stream_plotly_data"]
             )
+        ):
+            raise PermissionDenied(f"Not an action method: {method_name}")
+
+        # When the server is threaded, two requests for the same component
+        # (e.g. a double-click, or a poll landing during a click) could
+        # otherwise run at once and clash over `self.request`, `form_data`,
+        # etc. Requests for *different* components still run in parallel.
+        with self._request_lock:
+            self.request = request  # for easy access elsewhere
+
+            self.js_actions = []  # reset as to not repeat last request's actions
+            self.action_error = ""
+            self.action_message = ""
+
+            self.pre_parse()
+            self.post_data = self.parse_post_data()
+            self.post_parse()
+
+            # we could just do...
+            #   self.form_data.update(self.post_data)
+            # but we want to call any `on_change_hook__example_col` methods if
+            # they are present and the value changed
+            for key, new_value in self.post_data.items():
+                self.update_form(key, new_value)
+
+            if method_name:
+                method = getattr(self, method_name)
+                method_kwargs = parse_request_get(self.request)
+                response = method(**method_kwargs)
+            else:
+                response = self.process()
+
+            # response is typically None, meaning we defer to rendering the
+            # component template again. But in some cases, it can return a
+            # JsonResponse, a URL, or some html that takes priority
+            if isinstance(response, JsonResponse):
+                return response
+            elif isinstance(response, HttpResponseRedirect):
+                # convert to special redirect htmx response
+                return htmx_redirect(response.url)
+            # elif isinstance(response, str):  # DISABLED -- need better check
+            #     return htmx_redirect(response)  # redirect to url
+            elif response is not None:
+                return response  # could be Http, html or something else
+            else:
+                # None returned, meaning we re-render the whole component template
+                return render(
+                    request,
+                    self.template_name,
+                    self.get_context(),
+                )
+
+    def refresh(self):
+        """
+        No-op action method. Calling it simply re-renders the component.
+        """
 
     # -------------------------------------------------------------------------
 
@@ -169,8 +219,7 @@ class HtmxComponent:
 
     _on_change_hooks_cache: list[str] = False
 
-    @classmethod
-    @property
+    @classproperty
     def on_change_hooks(cls):
         if cls._on_change_hooks_cache == False:
             cls._on_change_hooks_cache = [
@@ -182,8 +231,7 @@ class HtmxComponent:
 
     _search_hooks_cache: list[str] = False
 
-    @classmethod
-    @property
+    @classproperty
     def search_hooks(cls):
         if cls._search_hooks_cache == False:
             cls._search_hooks_cache = [
@@ -216,7 +264,8 @@ class HtmxComponent:
 
     @staticmethod
     def from_local_cache(component_cache_key: str) -> "HtmxComponent":
-        return LOCAL_COMPONENT_CACHE.get(component_cache_key)
+        with LOCAL_COMPONENT_CACHE_LOCK:
+            return LOCAL_COMPONENT_CACHE.get(component_cache_key)
 
     # @staticmethod
     # def from_django_cache(self):
@@ -235,15 +284,15 @@ class HtmxComponent:
         # self.to_django_cache()  # DISABLE FOR NOW
 
     def to_local_cache(self):
-        LOCAL_COMPONENT_CACHE[self.component_cache_key] = self
+        with LOCAL_COMPONENT_CACHE_LOCK:
+            LOCAL_COMPONENT_CACHE[self.component_cache_key] = self
 
     # def to_django_cache(self):
     #     cache_full_tree(self)
 
     # -------------------------------------------------------------------------
 
-    @classmethod
-    @property
+    @classproperty
     def component_name(cls) -> str:
         # adds a hyphen between each capital letter (ExampleName --> example-name)
         # copied from https://stackoverflow.com/questions/199059/
@@ -328,10 +377,21 @@ class HtmxComponent:
                 for value in values
             ]
 
+    raw_file_inputs: list[str] = []
+    """
+    Names of file inputs whose uploads are given to the component as-is (as
+    django `UploadedFile` objects) instead of being parsed by
+    `_parse_single_file`. Useful when a component reads the file itself, such
+    as a CSV that must be loaded as text (see `read_table_file`) or whose read
+    errors should be shown to the user.
+    """
+
     def _parse_file_item(self, key, files, result):
         files_parsed = []
         for file in files:
-            files_parsed.append(self._parse_single_file(file))
+            files_parsed.append(
+                file if key in self.raw_file_inputs else self._parse_single_file(file)
+            )
 
         if not files_parsed:
             return
@@ -340,19 +400,69 @@ class HtmxComponent:
         else:
             result[key] = files_parsed
 
-    def _parse_single_file(self, file):
-        if file.content_type == "text/csv":
-            df = pandas.read_csv(file)
-            df.replace({numpy.nan: None}, inplace=True)
-            return df
+    _table_file_types = {
+        ".csv": "text/csv",
+        ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    }
 
-        if (
-            file.content_type
-            == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-        ):
-            df = pandas.read_excel(file)
+    @classmethod
+    def _get_table_file_type(cls, file) -> str | None:
+        """
+        Gives ".csv" or ".xlsx" for table files (else None). The extension is
+        checked first, as browsers send CSV files with differing content types
+        (e.g. Windows often gives "application/vnd.ms-excel").
+        """
+        suffix = Path(file.name).suffix.lower()
+        if suffix in cls._table_file_types:
+            return suffix
+        for suffix, content_type in cls._table_file_types.items():
+            if file.content_type == content_type:
+                return suffix
+        return None
+
+    @classmethod
+    def read_table_file(cls, file, as_text: bool = False) -> pandas.DataFrame:
+        """
+        Reads an uploaded CSV or Excel (.xlsx) file into a DataFrame.
+
+        Args:
+            file: The uploaded file.
+            as_text: Whether to keep every cell as text (e.g. so catalog
+                numbers keep their leading zeros), where empty cells give "".
+                Otherwise, pandas guesses the type of each column and empty
+                cells give None.
+
+        Raises:
+            ValueError: if the file is not a CSV or Excel file, or can't be read.
+        """
+        file_type = cls._get_table_file_type(file)
+        if not file_type:
+            raise ValueError("Upload a .csv or .xlsx file.")
+        options = dict(dtype=str, keep_default_na=False) if as_text else {}
+        try:
+            if file_type == ".xlsx":
+                df = pandas.read_excel(file, **options)
+            else:
+                try:
+                    # Excel adds a BOM to UTF-8 files
+                    df = pandas.read_csv(file, encoding="utf-8-sig", **options)
+                except UnicodeDecodeError:
+                    # Excel's default "CSV" format isn't UTF-8
+                    file.seek(0)
+                    df = pandas.read_csv(
+                        file, encoding="cp1252", encoding_errors="replace", **options
+                    )
+        except Exception as error:
+            # files come from users, so any failure to read them is reported
+            # the same way
+            raise ValueError(f"The file could not be read ({error}).")
+        if not as_text:
             df.replace({numpy.nan: None}, inplace=True)
-            return df
+        return df
+
+    def _parse_single_file(self, file):
+        if self._get_table_file_type(file):
+            return self.read_table_file(file)
 
         elif file.name == "POSCAR":
             return Structure.from_str(

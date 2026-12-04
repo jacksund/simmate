@@ -1,0 +1,261 @@
+{% extends "htmx/form_base.html" %}
+{% block form %}
+    {# Header #}
+    <div class="text-center pt-3 pb-2 mb-4">
+        <h1 class="h2 fw-bold mb-0">
+            <i class="bi bi-box-seam me-2"></i>Inventory Management
+        </h1>
+        <small class="text-muted">Updated {{ last_updated|time:"H:i:s" }} · refreshes every {{ component.refresh_interval }}</small>
+    </div>
+    {# Quick actions. Each opens a popout panel from home.html, which is outside of this auto-refreshing component so that the forms and search results aren't wiped on refresh #}
+    <div class="d-flex flex-wrap justify-content-center gap-2 mb-4">
+        <button type="button"
+                class="btn btn-sm btn-light border"
+                data-bs-toggle="offcanvas"
+                data-bs-target="#offcanvasSubstanceSearch">
+            <i class="bi bi-search me-1"></i> Find Substance
+        </button>
+        <button type="button"
+                class="btn btn-sm btn-light border"
+                data-bs-toggle="offcanvas"
+                data-bs-target="#offcanvasAddEntry">
+            <i class="bi bi-plus-square me-1"></i> Register Container
+        </button>
+        <button type="button"
+                class="btn btn-sm btn-light border"
+                data-bs-toggle="offcanvas"
+                data-bs-target="#offcanvasLogUsage">
+            <i class="bi bi-upc-scan me-1"></i> Log Usage
+        </button>
+        {# the popout is only added for users that can make requests (see home.html) #}
+        {% user_can "InventoryRequest" "create" as can_request %}
+        {% if can_request %}
+            <button type="button"
+                    class="btn btn-sm btn-light border"
+                    data-bs-toggle="offcanvas"
+                    data-bs-target="#offcanvasNewRequest">
+                <i class="bi bi-cart-plus me-1"></i> New Request
+            </button>
+        {% endif %}
+    </div>
+    {# Catalogs #}
+    {% include "core/basic_elements/catalogs_card.html" %}
+    {# Needs Attention #}
+    {% include "core/basic_elements/alerts_card.html" %}
+    {# Storage Locations & Recent Usage #}
+    <div class="row g-3 mb-4">
+        {# Left: Storage Locations #}
+        <div class="col-lg-5">{% include "inventory_management/dashboard_locations.html" %}</div>
+        {# Right: Recent Usage Table #}
+        <div class="col-lg-7">
+            <div class="card shadow-sm border-light-subtle h-100">
+                <div class="card-header bg-transparent border-0 d-flex justify-content-between align-items-center py-3 px-3">
+                    <h5 class="card-title mb-0 fw-semibold">Recent Usage</h5>
+                    <a href="{% url 'data_explorer:table' 'UsageLog' %}?order_by=-created_at"
+                       class="btn btn-outline-secondary btn-sm">
+                        View All <i class="bi bi-arrow-right"></i>
+                    </a>
+                </div>
+                <div class="card-body p-0">
+                    <div class="table-responsive">
+                        <table class="table table-striped align-middle mb-0 small">
+                            <thead class="table-primary">
+                                <tr>
+                                    <th class="ps-3">Item</th>
+                                    <th>Container</th>
+                                    <th class="text-end">Amount</th>
+                                    <th>User</th>
+                                    <th>When</th>
+                                    <th class="pe-3">Location</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for log in recent_usage %}
+                                    {% with container=log.source_container batch=log.source_container.batch %}
+                                        <tr>
+                                            <td class="ps-3">{% include "inventory_management/dashboard_item.html" %}</td>
+                                            <td>{% foreign_key_link container %}</td>
+                                            <td class="text-end text-nowrap">{{ log.amount_removed|floatformat:"-3" }} {{ container.amount_units|default:"" }}</td>
+                                            <td class="text-muted">{{ log.user.username|default:"--" }}</td>
+                                            <td class="text-muted text-nowrap">{{ log.created_at|timesince }} ago</td>
+                                            <td class="pe-3 text-muted">{{ container.location.name|default:"--" }}</td>
+                                        </tr>
+                                    {% endwith %}
+                                {% empty %}
+                                    <tr>
+                                        <td colspan="6"
+                                            class="text-center text-muted py-4">No usage has been logged yet.</td>
+                                    </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    {# Expiring Soon #}
+    <div class="card shadow-sm border-light-subtle mb-4">
+        <div class="card-header bg-transparent border-0 d-flex justify-content-between align-items-center py-3 px-3">
+            <h5 class="card-title mb-0 fw-semibold">
+                Expiring Soon
+                <i class="bi bi-question-circle text-muted fs-6 ms-1"
+                   data-bs-toggle="tooltip"
+                   data-bs-title="In-stock batches that are expired or expire within {{ expiring_days }} days"></i>
+            </h5>
+            <a href="{% url 'data_explorer:table' 'Batch' %}?is_depleted=false&expiration_date__isnull=false&order_by=expiration_date"
+               class="btn btn-outline-secondary btn-sm">
+                View All <i class="bi bi-arrow-right"></i>
+            </a>
+        </div>
+        <div class="card-body p-0">
+            <div class="table-responsive">
+                <table class="table table-striped align-middle mb-0 small">
+                    <thead class="table-primary">
+                        <tr>
+                            <th class="ps-3">Batch</th>
+                            <th>Item</th>
+                            <th class="text-end">Remaining</th>
+                            <th>Supplier</th>
+                            <th>Expires</th>
+                            <th class="pe-3" style="min-width:110px">Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for batch in expiring_batches %}
+                            <tr>
+                                <td class="ps-3">
+                                    {% foreign_key_link batch %}
+                                    {% if batch.batch_number %}<span class="text-muted">· #{{ batch.batch_number }}</span>{% endif %}
+                                </td>
+                                <td>{% include "inventory_management/dashboard_item.html" %}</td>
+                                <td class="text-end text-nowrap">
+                                    {% if batch.total_current_amount is not None %}
+                                        {{ batch.total_current_amount|floatformat:"-3" }} {{ batch.amount_units|default:"" }}
+                                    {% else %}
+                                        --
+                                    {% endif %}
+                                </td>
+                                <td class="text-muted">{{ batch.supplier|default:"in-house" }}</td>
+                                <td class="text-muted text-nowrap">{{ batch.expiration_date|date:"Y-m-d" }}</td>
+                                <td class="pe-3">{% status_badge batch.status_text batch.badge_theme %}</td>
+                            </tr>
+                        {% empty %}
+                            <tr>
+                                <td colspan="6"
+                                    class="text-center text-muted py-4">No batches expire within the next {{ expiring_days }} days.</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+    {# Recent Requests & Request Lists #}
+    <div class="row g-3 mb-4">
+        {# Left: Recent Requests #}
+        <div class="col-lg-7">
+            <div class="card shadow-sm border-light-subtle h-100">
+                <div class="card-header bg-transparent border-0 d-flex justify-content-between align-items-center py-3 px-3">
+                    <h5 class="card-title mb-0 fw-semibold">Recent Requests</h5>
+                    <a href="{% url 'data_explorer:table' 'InventoryRequest' %}?order_by=-created_at"
+                       class="btn btn-outline-secondary btn-sm">
+                        View All <i class="bi bi-arrow-right"></i>
+                    </a>
+                </div>
+                <div class="card-body p-0">
+                    <div class="table-responsive">
+                        <table class="table table-striped align-middle mb-0 small">
+                            <thead class="table-primary">
+                                <tr>
+                                    <th class="ps-3">Request</th>
+                                    <th>Item</th>
+                                    <th style="min-width:120px">Status</th>
+                                    <th class="text-end">Amount</th>
+                                    <th>Requested By</th>
+                                    <th class="pe-3">When</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for inventory_request in recent_requests %}
+                                    <tr>
+                                        <td class="ps-3 text-nowrap">{% foreign_key_link inventory_request %}</td>
+                                        <td>
+                                            {% include "inventory_management/dashboard_item.html" with batch=inventory_request %}
+                                            {% include "inventory_management/inventory_request/for_view/new_badge.html" with was_made_before=inventory_request.was_made_before %}
+                                        </td>
+                                        <td>
+                                            {% include "inventory_management/inventory_request/for_view/status_bar.html" with status=inventory_request.status %}
+                                        </td>
+                                        <td class="text-end text-nowrap">
+                                            {% if inventory_request.amount is not None %}
+                                                {{ inventory_request.amount|floatformat:"-3" }} {{ inventory_request.amount_units|default:"" }}
+                                            {% else %}
+                                                --
+                                            {% endif %}
+                                        </td>
+                                        <td class="text-muted">{{ inventory_request.requested_by.username|default:"--" }}</td>
+                                        <td class="pe-3 text-muted text-nowrap">{{ inventory_request.created_at|timesince }} ago</td>
+                                    </tr>
+                                {% empty %}
+                                    <tr>
+                                        <td colspan="6"
+                                            class="text-center text-muted py-4">No requests have been made yet.</td>
+                                    </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+        {# Right: Recent Request Lists #}
+        <div class="col-lg-5">
+            <div class="card shadow-sm border-light-subtle h-100">
+                <div class="card-header bg-transparent border-0 d-flex justify-content-between align-items-center py-3 px-3">
+                    <h5 class="card-title mb-0 fw-semibold">Recent Request Lists</h5>
+                    <a href="{% url 'data_explorer:table' 'InventoryRequestList' %}?order_by=-created_at"
+                       class="btn btn-outline-secondary btn-sm">
+                        View All <i class="bi bi-arrow-right"></i>
+                    </a>
+                </div>
+                <div class="card-body p-0">
+                    <div class="table-responsive">
+                        <table class="table table-striped align-middle mb-0 small">
+                            <thead class="table-primary">
+                                <tr>
+                                    <th class="ps-3">List</th>
+                                    <th style="min-width:130px">Progress</th>
+                                    <th style="min-width:100px">Status</th>
+                                    <th class="pe-3">When</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for request_list in recent_request_lists %}
+                                    <tr>
+                                        <td class="ps-3">
+                                            {% foreign_key_link request_list %}
+                                            {% if request_list.title %}<div class="text-muted">{{ request_list.title|truncatechars:40 }}</div>{% endif %}
+                                        </td>
+                                        <td>
+                                            {% include "inventory_management/inventory_request_list/for_view/progress_bar.html" with counts=request_list %}
+                                        </td>
+                                        <td>
+                                            {% include "inventory_management/inventory_request_list/for_view/status_bar.html" with status=request_list.status %}
+                                        </td>
+                                        <td class="pe-3 text-muted text-nowrap">{{ request_list.created_at|timesince }} ago</td>
+                                    </tr>
+                                {% empty %}
+                                    <tr>
+                                        <td colspan="4"
+                                            class="text-center text-muted py-4">No request lists have been made yet.</td>
+                                    </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+{% endblock %}

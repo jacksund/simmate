@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-
 import requests
 
 from ..core import Workflow
@@ -15,7 +13,6 @@ class WebApiWorkflow(Workflow):
     as microservices elsewhere.
     """
 
-    use_database = False
     _parameter_methods = Workflow._parameter_methods + ["_get_payload"]
 
     api_url: str = None

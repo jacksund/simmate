@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-
 from pathlib import Path
 
 from simmate.toolkit import Structure
@@ -30,6 +28,8 @@ class SinglePathWorkflow(Workflow):
     Currently, this workflow will not run through the command-line, as we
     have not implemented a file format for MigrationHop's yet.
     """
+
+    use_database = True
 
     endpoint_relaxation_workflow: Workflow = None
     endpoint_energy_workflow: Workflow = None
@@ -124,7 +124,7 @@ class SinglePathWorkflow(Workflow):
         )
 
         # Run NEB on this set of images
-        neb_images = cls.from_images_workflow.run(
+        cls.from_images_workflow.run(
             migration_images=images,
             command=command,  # subcommands["command_neb"]
             source=source,

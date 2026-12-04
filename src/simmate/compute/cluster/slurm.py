@@ -1,7 +1,6 @@
-# -*- coding: utf-8 -*-
-
-import logging
 import subprocess
+
+from simmate.utils import logger
 
 from .base import Cluster
 
@@ -22,6 +21,7 @@ class SlurmCluster(Cluster):
             shell=True,
             capture_output=True,
             text=True,
+            check=False,
         )
         job_id = int(process.stdout.strip().split()[-1])
         return job_id
@@ -42,6 +42,7 @@ class SlurmCluster(Cluster):
                 shell=True,
                 capture_output=True,
                 text=True,
+                check=False,
             )
             # An error is return if the job is no longer in the queue.
             # If the job is still running, then two lines will be printed to
@@ -49,6 +50,6 @@ class SlurmCluster(Cluster):
             if process.returncode == 0 and process.stdout.count("\n") == 2:
                 still_running.append(job_id)
             else:
-                logging.info(f"Slurm job {job_id} completed")
+                logger.info(f"Slurm job {job_id} completed")
 
         return still_running

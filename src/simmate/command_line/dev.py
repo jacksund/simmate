@@ -1,21 +1,21 @@
-# -*- coding: utf-8 -*-
-
 """
 This defines commands for Simmate development tasks. All commands are
 accessible through the `simmate dev` command.
 """
 
-import logging
 import shutil
 import subprocess
 from pathlib import Path
 
 import typer
 
+from simmate.command_line.utilities import AlphabeticalGroup
+from simmate.utils import logger
+
 from .k8s import k8s_app
 from .s3 import s3_app
 
-dev_app = typer.Typer(rich_markup_mode="markdown")
+dev_app = typer.Typer(rich_markup_mode="markdown", cls=AlphabeticalGroup)
 
 dev_app.add_typer(k8s_app, name="k8s")
 dev_app.add_typer(s3_app, name="s3")
@@ -26,22 +26,21 @@ def dev():
     """
     Commands for Simmate development (linting, testing, docs, and cleanup).
     """
-    pass
 
 
 @dev_app.command()
 def lint():
     """
-    Runs black, isort, and djlint to format and lint the codebase.
+    Runs ruff and djlint to format and lint the codebase.
     """
-    logging.info("Running black...")
-    subprocess.run("black .", shell=True)
+    logger.info("Running ruff (linting)...")
+    subprocess.run("ruff check . --fix", shell=True, check=False)
 
-    logging.info("Running isort...")
-    subprocess.run("isort .", shell=True)
+    logger.info("Running ruff (formatting)...")
+    subprocess.run("ruff format .", shell=True, check=False)
 
-    logging.info("Running djlint...")
-    subprocess.run("djlint . --reformat", shell=True)
+    logger.info("Running djlint...")
+    subprocess.run("djlint . --reformat", shell=True, check=False)
 
 
 @dev_app.command()
@@ -67,8 +66,8 @@ def test(
     if parallel:
         command += " -n auto"
 
-    logging.info(f"Running command: {command}")
-    subprocess.run(command, shell=True)
+    logger.info(f"Running command: {command}")
+    subprocess.run(command, shell=True, check=False)
 
 
 @dev_app.command()
@@ -76,8 +75,8 @@ def docs():
     """
     Starts a local development server for the documentation.
     """
-    logging.info("Starting mkdocs serve...")
-    subprocess.run("mkdocs serve", shell=True)
+    logger.info("Starting zensical serve...")
+    subprocess.run("zensical serve", shell=True, check=False)
 
 
 @dev_app.command()
@@ -95,9 +94,10 @@ def clean():
         "**/build",
         "**/*.egg-info",
         "**/.djlint_cache",
+        "**/.ruff_cache",
     ]
 
-    logging.info("Removing artifacts and cache files...")
+    logger.info("Removing artifacts and cache files...")
     for pattern in patterns:
         for path in Path.cwd().glob(pattern):
             try:
@@ -106,39 +106,23 @@ def clean():
                 else:
                     path.unlink()
             except Exception as e:
-                logging.warning(f"Failed to remove {path}: {e}")
+                logger.warning(f"Failed to remove {path}: {e}")
 
     # 2. Remove empty directories
-    logging.info("Removing empty directories...")
+    logger.info("Removing empty directories...")
     # We walk bottom-up so that we can remove parent directories that become
     # empty after their children are removed.
     for path in sorted(Path.cwd().glob("**/"), reverse=True):
-        if path.is_dir() and not any(path.iterdir()):
-            # Safety check: don't delete .git or .venv even if empty (unlikely)
-            if ".git" not in path.parts and ".venv" not in path.parts:
-                try:
-                    path.rmdir()
-                except Exception as e:
-                    logging.warning(f"Failed to remove empty directory {path}: {e}")
+        # Safety check: don't delete .git or .venv even if empty (unlikely)
+        if (
+            path.is_dir()
+            and not any(path.iterdir())
+            and ".git" not in path.parts
+            and ".venv" not in path.parts
+        ):
+            try:
+                path.rmdir()
+            except Exception as e:
+                logger.warning(f"Failed to remove empty directory {path}: {e}")
 
-    logging.info("Cleanup complete! :sparkles:")
-
-
-@dev_app.command()
-def prebuild():
-    """
-    Creates a date-stamped zip file of the current SQLite3 database.
-    """
-    from simmate.database.utils import create_prebuild
-
-    create_prebuild()
-
-
-@dev_app.command()
-def download_ketcher():
-    """
-    Downloads and extracts the Ketcher standalone zip to the static directory.
-    """
-    from simmate.website.core.utils import download_ketcher as _download_ketcher
-
-    _download_ketcher()
+    logger.info("Cleanup complete! :sparkles:")

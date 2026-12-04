@@ -1,0 +1,22 @@
+<div class="tab-pane" id="sponsorships-section">
+    <div class="col-xl-12">
+        {% if sponsorships__count %}
+            {% include "project_management/sponsorship/table.html" with entries=sponsorships truncated=sponsorships__truncated hide_project=True %}
+        {% else %}
+            <small>This project does not sponsor any inventory requests.</small>
+        {% endif %}
+    </div>
+    <div class="text-center py-2">
+        {% user_can "Sponsorship" "create" as can_create_sponsorship %}
+        {% if can_create_sponsorship %}
+            <a role="button"
+               class="btn btn-success btn-sm"
+               href="{% url 'data_explorer:table-entry-new' 'Sponsorship' %}?project_id={{ table_entry.id }}"><i class="bi bi-plus-circle py-1"></i>&nbsp;&nbsp;Add</a>
+        {% endif %}
+        {% if sponsorships__truncated %}
+            <a role="button"
+               class="btn btn-primary btn-sm"
+               href="{% url 'data_explorer:table' 'Sponsorship' %}?project_id={{ table_entry.id }}"><i class="bi bi-box-arrow-up-right py-1"></i>&nbsp;&nbsp;View All</a>
+        {% endif %}
+    </div>
+</div>

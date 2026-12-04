@@ -1,8 +1,5 @@
-# -*- coding: utf-8 -*-
-
 import datetime
 import importlib
-import logging
 import time
 from traceback import format_exc
 from typing import Literal
@@ -14,7 +11,7 @@ from rich import print
 from schedule import Scheduler
 
 from simmate.config import settings
-from simmate.utils import get_app_submodule
+from simmate.utils import get_app_submodule, logger
 
 from .executor import SimmateExecutor
 
@@ -81,7 +78,7 @@ class SimmateScheduler(Scheduler):
         cls._register_app_schedules()
 
         # And now run the infinite loop of schedules
-        logging.info("Starting schedules...")
+        logger.info("Starting schedules...")
         while True:  # Run indefinitely
             schedule.run_pending()
             # save some CPU time by sleeping for an extra second
@@ -91,10 +88,14 @@ class SimmateScheduler(Scheduler):
     def _register_app_schedules(apps_to_search: list[str] = settings.apps):
         """
         Goes through a list of apps and imports the "schedules" module in each.
-        By default, this will grab all installed 'settings.apps'
+        By default, this will grab all installed 'settings.apps' as well as
+        Simmate's built-in apps that have schedules
         """
-        logging.info("Searching for registrations...")
-        for app_name in apps_to_search:
+        logger.info("Searching for registrations...")
+        for app_name in apps_to_search + [
+            "simmate.website.configs.DataExplorerConfig",
+            "simmate.website.configs.ComputeManagementConfig",
+        ]:
             # check if there is a schedule module for this app and load it if so
             schedule_path = get_app_submodule(app_name, "schedules")
             if not schedule_path:
@@ -102,8 +103,8 @@ class SimmateScheduler(Scheduler):
             # We use the python 'schedule' package, so simply importing these
             # modules is enough to register them.
             importlib.import_module(schedule_path)
-            logging.info(f"Registered schedules for '{schedule_path}'")
-        logging.info("Completed registrations :sparkles:")
+            logger.info(f"Registered schedules for '{schedule_path}'")
+        logger.info("Completed registrations :sparkles:")
 
     def _run_job(self, job):
         # This is a modified run method that catches failed jobs and optionally
@@ -114,7 +115,7 @@ class SimmateScheduler(Scheduler):
         except Exception:
             # log errors but still continue
             error_msg = format_exc()
-            logging.critical(error_msg)
+            logger.critical(error_msg)
             job.last_run = datetime.datetime.now()
             job._schedule_next_run()
 
@@ -136,6 +137,7 @@ class SimmateScheduler(Scheduler):
 
 def schedule(
     interval: Literal["minute", "hourly", "daily", "weekly"],
+    every: int = 1,
     at: str = None,
     on: str = None,
     tags: list[str] = ["simmate"],
@@ -148,6 +150,8 @@ def schedule(
 
     Args:
         interval: How often to run. One of "minute", "hourly", "daily", "weekly".
+        every: Run every N intervals (e.g. `interval="minute", every=5` runs
+            every 5 minutes).
         at: Time of day to run (e.g. "10:30"). Used with "daily" or "weekly".
         on: Day of the week to run (e.g. "saturday"). Only used with "weekly".
         tags: Tags to attach to the submitted WorkItem.
@@ -156,24 +160,24 @@ def schedule(
     def decorator(func):
         # Determine how to submit the object
         def submit_to_worker():
-            logging.info(
+            logger.info(
                 f"Submitting scheduled task: {getattr(func, '__name__', str(func))}"
             )
             SimmateExecutor.submit(func, tags=tags, **job_kwargs)
 
         # Map our simple interval string to schedule's syntax
         if interval == "minute":
-            job = schedule_lib.every().minute
+            job = schedule_lib.every(every).minutes
         elif interval == "hourly":
-            job = schedule_lib.every().hour
+            job = schedule_lib.every(every).hours
         elif interval == "daily":
-            job = schedule_lib.every().day
+            job = schedule_lib.every(every).days
         elif interval == "weekly":
             if on:
                 # Use the day-of-week property (e.g. every().saturday)
-                job = getattr(schedule_lib.every(), on.lower())
+                job = getattr(schedule_lib.every(every), on.lower())
             else:
-                job = schedule_lib.every().week
+                job = schedule_lib.every(every).weeks
         else:
             raise ValueError(f"Unknown interval: {interval}")
 

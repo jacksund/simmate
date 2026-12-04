@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-
 import ast
 import hashlib
 import importlib
@@ -11,9 +9,30 @@ from functools import wraps
 
 import cloudpickle
 import requests
+from rich.logging import RichHandler
 from rich.progress import track
 
 import simmate
+
+# The shared logger for all of simmate (`from simmate.utils import logger`).
+# These settings only apply to simmate's logs, so third-party packages keep
+# python's default logging behavior.
+logger = logging.getLogger("simmate")
+logger.setLevel(logging.INFO)
+# Spyder can reload this module, so only add the handler once to avoid
+# printing every message twice
+if not logger.handlers:
+    logger.addHandler(
+        RichHandler(
+            show_path=False,
+            markup=True,
+            rich_tracebacks=True,
+            log_time_format="%Y-%m-%d %H:%M:%S",
+        )
+    )
+# Don't pass messages up to the root logger, which would print them twice if
+# the root logger also has a handler (e.g. from a user's `basicConfig`)
+logger.propagate = False
 
 
 def get_latest_version() -> str:
@@ -39,7 +58,7 @@ def check_if_using_latest_version(current_version=simmate.__version__):
     latest_version = get_latest_version()
 
     if current_version != latest_version:
-        logging.warning(
+        logger.warning(
             "There is a new version of Simmate available. "
             f"You are currently using v{current_version} while v{latest_version} "
             "is the latest."
@@ -213,9 +232,8 @@ def str_to_datatype(
 
     # If it is not in the common keys listed, just leave it as a string.
     else:
-        logging.warning(
-            "Unknown parameter mapping of {parameter}: {target_type}. "
-            "Leaving as str."
+        logger.warning(
+            f"Unknown parameter mapping of {parameter}: {target_type}. Leaving as str."
         )
         return value
 
@@ -390,7 +408,7 @@ def get_attributes_doc(cls: type, dedent_and_strip: bool = True) -> dict[str, st
                 continue
             doc_expr_value = stmt2.value
             if isinstance(doc_expr_value, ast.JoinedStr):
-                raise Exception("F-strings are not allowed for attribute docstrings")
+                raise TypeError("F-strings are not allowed for attribute docstrings")
             if isinstance(doc_expr_value, ast.Constant):
                 if isinstance(stmt1, ast.AnnAssign):
                     attr_names = [stmt1.target.id]  # type: ignore
@@ -454,8 +472,8 @@ def dispatch(
     parallel mode.
     """
     if parallel == "job":
-        from simmate.database import connect  # isort:skip
-        from simmate.compute import SimmateExecutor  # isort:skip
+        from simmate.database import connect  # ruff: isort: skip
+        from simmate.compute import SimmateExecutor  # ruff: isort: skip
 
         results = []
         for item in track(items):

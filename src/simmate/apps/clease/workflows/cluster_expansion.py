@@ -1,4 +1,3 @@
-import logging
 import re
 from pathlib import Path
 
@@ -13,14 +12,12 @@ from clease.tools import update_db as update_clease_db
 
 from simmate.toolkit import Structure
 from simmate.toolkit.file_converters import AseAtomsAdaptor
-from simmate.utils import get_chemical_subsystems, get_directory
+from simmate.utils import get_chemical_subsystems, get_directory, logger
 from simmate.workflows import Workflow
 from simmate.workflows.utils import get_workflow
 
 
 class ClusterExpansion__Clease__BulkStructure(Workflow):
-    use_database = False
-
     @staticmethod
     def run_config(
         # template structure loaded from file
@@ -47,7 +44,7 @@ class ClusterExpansion__Clease__BulkStructure(Workflow):
         directory: Path = None,
         **kwargs,
     ):
-        logging.critical(
+        logger.critical(
             "This is a highly experimental (and largely incomplete) workflow. "
             "Proceed with caution and pay attention to the changelog for updates."
         )
@@ -101,7 +98,7 @@ class ClusterExpansion__Clease__BulkStructure(Workflow):
         # TODO: consider filtering with concentration.todict() from source column
         # BUG: Will adding irrelevent compositions to the database break clease?
         # For now, I just filter any in the chemical system
-        all_elements = list(set([e for es in basis_elements for e in es]))
+        all_elements = list({e for es in basis_elements for e in es})
         all_elements.sort()
         chemical_system = "-".join(all_elements)
 
@@ -134,8 +131,8 @@ class ClusterExpansion__Clease__BulkStructure(Workflow):
             try:
                 ns.insert_structure(init_struct=atoms, final_struct=atoms)
             except Exception as error:
-                logging.warning("Failed to load past structure due to:")
-                logging.warning(error)
+                logger.warning("Failed to load past structure due to:")
+                logger.warning(error)
 
         # ---------------------------------------------------------------------
 
@@ -143,7 +140,7 @@ class ClusterExpansion__Clease__BulkStructure(Workflow):
 
         # Start looping through CE generations
         for generation_number in range(current_generation, max_generations):
-            logging.info(f"Starting Generation {generation_number}")
+            logger.info(f"Starting Generation {generation_number}")
 
             # create a subdirectory to store results in
             generation_directory = get_directory(
@@ -188,8 +185,8 @@ class ClusterExpansion__Clease__BulkStructure(Workflow):
                 # wait for run to finish and load the results
                 try:
                     result = state.result()  # structure_step
-                except:
-                    logging.warning("CALC {row.id} FAILED.")
+                except Exception:
+                    logger.warning("CALC {row.id} FAILED.")
                     continue
                 # if isinstance(result, Exception):
                 #     # TODO: do something with those that failed.
@@ -255,12 +252,12 @@ class ClusterExpansion__Clease__BulkStructure(Workflow):
 
             # check if the fit is converged
             if eva.rmse() <= convergence_limit and eva.loocv() <= convergence_limit:
-                logging.info("CE model is converged. Exitting generation loop.")
+                logger.info("CE model is converged. Exitting generation loop.")
                 break
 
         # double check that the loop above exited thanks to convergence
         if eva.rmse() >= convergence_limit or eva.loocv() >= convergence_limit:
-            logging.warning("Maximum generations hit before CE model converged.")
+            logger.warning("Maximum generations hit before CE model converged.")
 
         # ---------------------------------------------------------------------
 
@@ -339,7 +336,7 @@ class ClusterExpansion__Clease__BulkStructure(Workflow):
         monte_carlo_engine.run(steps=total_steps)
 
         # write output files
-        thermo = monte_carlo_engine.get_thermodynamic_quantities()
+        monte_carlo_engine.get_thermodynamic_quantities()
         # TODO: this is a dictionary of data that I can hold on to for EACH
         # composition + MC run. Then I'd put all results together in a
         # pandas dataframe and write to a CSV. Maybe write a new CSV each cycle

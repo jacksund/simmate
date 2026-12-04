@@ -1,29 +1,321 @@
 {% extends "htmx/form_base.html" %}
 {% block form %}
     {% include "data_explorer/general_search_options.html" %}
-    {% if component.component_type == "create" %}
-        {% alert theme="warning" message="This form is only useful when you are moving an existing batch to a new container. If you have a new batch of something, it is easier to create your container(s) within the Batch creation form." %}
-    {% endif %}
-    <div class="container mt-4 border border-3 border-secondary rounded py-2">
-        <h3>
-            <span class="badge bg-secondary">1. Container Info</span>
-        </h3>
-        <div class="row">
-            <div class="col-md-4">{% htmx_number_input name="batch_id" label="Batch ID" placeholder="1234" %}</div>
-            <div class="col-md-4">
-                {% htmx_selectbox name="location_id" label="Storage Location" options=component.location_options %}
+    {% include "core/basic_elements/required_note.html" %}
+    {# Each section is colored by whether it is done, active, or waiting (see `section_states`) #}
+    {% with states=component.section_states %}
+        {% if component.component_type == "create" %}
+            {% with contents_mode=component.form_data.contents_mode %}
+                {# Chemical #}
+                {% with state=states.chemical %}
+                    <div class="container mt-4 border border-3 rounded p-3 {% if state == "done" %}border-success{% elif state == "active" %}border-primary{% elif state == "waiting" %}border-secondary-subtle bg-body-tertiary{% else %}border-secondary{% endif %}">
+                        {% include "inventory_management/for_form/section_heading.html" with title="1. Chemical" %}
+                        {% include "inventory_management/for_form/chemical_section.html" %}
+                    </div>
+                {% endwith %}
+                {# Batch: an existing batch of the selected contents, or a new one #}
+                {% with state=states.batch %}
+                    <div class="container mt-4 border border-3 rounded p-3 {% if state == "done" %}border-success{% elif state == "active" %}border-primary{% elif state == "waiting" %}border-secondary-subtle bg-body-tertiary{% else %}border-secondary{% endif %}">
+                        {% include "inventory_management/for_form/section_heading.html" with title="2. Batch" %}
+                        {% if not contents_mode %}
+                            <p class="text-muted mb-0">
+                                Select the chemical first. You can then add this container to an existing batch or make a new batch.
+                            </p>
+                        {% else %}
+                            {% with batches=component.existing_batches batch_mode=component.form_data.batch_mode %}
+                                {% if not batch_mode %}
+                                    {# Pick an existing batch of the chemical, or a new batch #}
+                                    <div class="table-responsive">
+                                        <table class="table table-sm table-hover align-middle mb-0">
+                                            <thead>
+                                                <tr>
+                                                    <th>Batch</th>
+                                                    <th>#</th>
+                                                    <th>Type</th>
+                                                    <th>Supplier</th>
+                                                    <th>Purity</th>
+                                                    <th>Containers</th>
+                                                    <th>Remaining</th>
+                                                    <th>Created</th>
+                                                    <th></th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                {% for batch in batches %}
+                                                    <tr>
+                                                        <td>{% foreign_key_link batch open_in_new=True %}</td>
+                                                        <td>{{ batch.batch_number|default:"--" }}</td>
+                                                        <td>{{ batch.batch_type|default:"--" }}</td>
+                                                        <td>{{ batch.supplier|default:"--" }}</td>
+                                                        <td>
+                                                            {% if batch.purity is not None %}
+                                                                {{ batch.purity }}%
+                                                            {% else %}
+                                                                --
+                                                            {% endif %}
+                                                        </td>
+                                                        <td>{{ batch.num_available_containers|default:"0" }}</td>
+                                                        <td class="text-nowrap">
+                                                            {% if batch.total_current_amount is not None %}
+                                                                {{ batch.total_current_amount|floatformat:"-3" }} {{ batch.amount_units|default:"" }}
+                                                            {% else %}
+                                                                --
+                                                            {% endif %}
+                                                        </td>
+                                                        <td class="text-nowrap">{{ batch.created_at|date:"Y-m-d" }}</td>
+                                                        <td class="text-end">
+                                                            {% htmx_button method_name="select_batch" label="Use this batch" theme="outline-primary" small=True grouped=True batch_id=batch.id %}
+                                                        </td>
+                                                    </tr>
+                                                {% endfor %}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                    {# or a new batch (e.g. a new synthesis or a new purchase) #}
+                                    <div class="text-center mt-3">
+                                        {% htmx_button method_name="select_batch" label="Create New Batch" icon="plus-circle" theme="outline-primary" small=True grouped=True %}
+                                    </div>
+                                {% elif batch_mode == "existing" %}
+                                    {# The selected batch, in a compact card that is only as wide as it needs to be #}
+                                    {% for batch in batches %}
+                                        {% if batch.id == component.form_data.batch_id %}
+                                            <div class="card mx-auto text-center"
+                                                 style="width: fit-content;
+                                                        max-width: 100%;
+                                                        min-width: min(20rem, 100%)">
+                                                <div class="card-body">
+                                                    <span class="badge bg-secondary">Existing batch</span>
+                                                    <h5 class="mt-2 mb-1">
+                                                        {% foreign_key_link batch open_in_new=True %}
+                                                        {% if batch.batch_number %}<span class="text-muted">· #{{ batch.batch_number }}</span>{% endif %}
+                                                    </h5>
+                                                    <div class="small text-muted">
+                                                        {{ batch.batch_type|default:"--" }}
+                                                        {% if batch.supplier %}· {{ batch.supplier }}{% endif %}
+                                                        {% if batch.purity is not None %}· {{ batch.purity }}% pure{% endif %}
+                                                    </div>
+                                                    <div class="small text-muted">
+                                                        {{ batch.num_available_containers|default:"0" }} available containers
+                                                        {% if batch.total_current_amount is not None %}· {{ batch.total_current_amount|floatformat:"-3" }} {{ batch.amount_units|default:"" }} remaining{% endif %}
+                                                        · created {{ batch.created_at|date:"Y-m-d" }}
+                                                    </div>
+                                                    <div class="mt-3">
+                                                        {% htmx_button method_name="clear_batch" label="Change" icon="arrow-left" theme="outline-secondary" small=True grouped=True %}
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        {% endif %}
+                                    {% endfor %}
+                                {% elif component.is_new_batch_saved %}
+                                    {# The saved new batch, in a compact read-only card #}
+                                    {% with form=component.form_data %}
+                                        <div class="card mx-auto text-center"
+                                             style="width: fit-content;
+                                                    max-width: 100%;
+                                                    min-width: min(20rem, 100%)">
+                                            <div class="card-body">
+                                                <span class="badge bg-secondary">New batch</span>
+                                                <h5 class="mt-2 mb-1">{{ form.batch__batch_type }}</h5>
+                                                <div class="small text-muted">
+                                                    {{ form.batch__supplier|default:"in-house" }}
+                                                    {% if form.batch__supplier_catalog_number %}· #{{ form.batch__supplier_catalog_number }}{% endif %}
+                                                    {% if form.batch__purity is not None and form.batch__purity != "" %}· {{ form.batch__purity }}% pure{% endif %}
+                                                    {% if form.batch__expiration_date %}· expires {{ form.batch__expiration_date }}{% endif %}
+                                                </div>
+                                                {% if form.batch__appearance %}<div class="small text-muted">{{ form.batch__appearance }}</div>{% endif %}
+                                                {% if form.batch__comments %}<div class="small text-muted fst-italic">{{ form.batch__comments }}</div>{% endif %}
+                                                {% if component.reagent_rows %}
+                                                    <div class="small mt-2">
+                                                        <b>Parent batches</b> (amount used from each container)
+                                                        <ul class="list-unstyled mb-0">
+                                                            {% for container, amount in component.reagent_rows %}<li>{{ container }}: {{ amount }}</li>{% endfor %}
+                                                        </ul>
+                                                    </div>
+                                                {% endif %}
+                                                <div class="mt-3">
+                                                    {% htmx_button method_name="edit_new_batch" label="Change" icon="arrow-left" theme="outline-secondary" small=True grouped=True %}
+                                                </div>
+                                            </div>
+                                        </div>
+                                    {% endwith %}
+                                {% else %}
+                                    {# A new batch, which needs the full width for its form #}
+                                    <div class="card">
+                                        <div class="card-body">
+                                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                                <span class="badge bg-secondary">New batch</span>
+                                                {# there is only a choice to change when the chemical has batches #}
+                                                {% if batches %}
+                                                    {% htmx_button method_name="clear_batch" label="Change" icon="arrow-left" theme="outline-secondary" small=True grouped=True %}
+                                                {% endif %}
+                                            </div>
+                                            <div class="row">
+                                                <div class="col-md-4">{% htmx_selectbox name="batch__batch_type" label="Batch Type" defer=False required=True %}</div>
+                                                <div class="col-md-4">
+                                                    {% htmx_text_input name="batch__supplier" label="Supplier" placeholder="leave blank for in-house" %}
+                                                </div>
+                                                <div class="col-md-4">
+                                                    {% htmx_text_input name="batch__supplier_catalog_number" label="Supplier Product #" placeholder="e.g. 50-177-2891" %}
+                                                </div>
+                                            </div>
+                                            <div class="row">
+                                                <div class="col-md-4">
+                                                    {% htmx_text_input name="batch__appearance" label="Appearance" placeholder="e.g. white crystalline powder" %}
+                                                </div>
+                                                <div class="col-md-4">
+                                                    {% htmx_number_input name="batch__purity" label="% Purity" placeholder="0-100%; leave blank if unknown" %}
+                                                </div>
+                                                <div class="col-md-4">{% htmx_date_input name="batch__expiration_date" label="Expiration Date" %}</div>
+                                            </div>
+                                            <div class="row">
+                                                <div class="col-12">
+                                                    {% htmx_text_area name="batch__comments" label="Batch Comments" placeholder="Enter any extra notes about the batch" %}
+                                                </div>
+                                            </div>
+                                            {# The batches used to make the new batch, given by the containers they were taken from #}
+                                            <h6 class="mt-4 mb-1">Parent Batches</h6>
+                                            <p class="text-muted small mb-2">
+                                                For batches made in-house, give the containers used to make it. The amount used is removed from each container, and each container's batch is linked as a parent batch.
+                                            </p>
+                                            {% for container, amount in component.reagent_rows %}
+                                                <div class="row align-items-end">
+                                                    <div class="col-md-5 my-2">
+                                                        <label class="form-label">Container ID or Barcode</label>
+                                                        <input class="form-control"
+                                                               type="text"
+                                                               name="reagent_containers"
+                                                               value="{{ container }}"
+                                                               placeholder="scan or type, e.g. C-1234">
+                                                    </div>
+                                                    <div class="col-md-5 my-2">
+                                                        <label class="form-label">Amount Used (in the container's units)</label>
+                                                        <input class="form-control"
+                                                               type="number"
+                                                               step="any"
+                                                               name="reagent_amounts"
+                                                               value="{{ amount }}"
+                                                               placeholder="0.123">
+                                                    </div>
+                                                    <div class="col-md-2">
+                                                        {% htmx_button method_name="remove_reagent" label="Remove" icon="trash" theme="outline-danger" small=True index=forloop.counter0 %}
+                                                    </div>
+                                                </div>
+                                            {% endfor %}
+                                            {% htmx_button method_name="add_reagent" label="Add Parent Batch" icon="plus-circle" theme="outline-primary" small=True %}
+                                            <div class="mt-4">
+                                                {% if component.action_error %}
+                                                    {% alert theme="danger" message=component.action_error %}
+                                                {% endif %}
+                                                {# the batch type is required, so Save only shows once it is picked (it isn't deferred, so this re-renders) #}
+                                                {% if component.form_data.batch__batch_type %}
+                                                    {% htmx_button method_name="save_new_batch" label="Save" icon="floppy2" %}
+                                                {% else %}
+                                                    <p class="text-muted mb-0">Pick a batch type above to save this batch.</p>
+                                                {% endif %}
+                                            </div>
+                                        </div>
+                                    </div>
+                                {% endif %}
+                            {% endwith %}
+                        {% endif %}
+                    </div>
+                {% endwith %}
+            {% endwith %}
+            {# Location: picked by browsing the storage locations like folders #}
+            {% with state=states.location %}
+                <div class="container mt-4 border border-3 rounded p-3 {% if state == "done" %}border-success{% elif state == "active" %}border-primary{% elif state == "waiting" %}border-secondary-subtle bg-body-tertiary{% else %}border-secondary{% endif %}">
+                    {% include "inventory_management/for_form/section_heading.html" with title="3. Location" %}
+                    {% if state == "waiting" %}
+                        <p class="text-muted mb-0">Complete the chemical and batch sections first.</p>
+                    {% elif state == "done" %}
+                        {# The selected location, in a compact card that is only as wide as it needs to be #}
+                        {% with path=component.selected_location_path %}
+                            <div class="card mx-auto text-center"
+                                 style="width: fit-content;
+                                        max-width: 100%;
+                                        min-width: min(20rem, 100%)">
+                                <div class="card-body">
+                                    <span class="badge bg-secondary">Storage location</span>
+                                    <h5 class="mt-2 mb-1">
+                                        {% for location in path %}
+                                            {% if forloop.last %}
+                                                {% foreign_key_link location open_in_new=True %}
+                                            {% else %}
+                                                <span class="text-muted">{{ location.name|default:location.display_id }} ›</span>
+                                            {% endif %}
+                                        {% endfor %}
+                                    </h5>
+                                    {% with location=path|last %}
+                                        <div class="small text-muted">
+                                            {{ location.storage_type|default:"--"|capfirst }}
+                                            {% if location.temperature_celsius is not None %}· {{ location.temperature_celsius }} °C{% endif %}
+                                        </div>
+                                    {% endwith %}
+                                    <div class="mt-3">
+                                        {% htmx_button method_name="clear_location" label="Change" icon="arrow-left" theme="outline-secondary" small=True grouped=True %}
+                                    </div>
+                                </div>
+                            </div>
+                        {% endwith %}
+                    {% else %}
+                        {% include "inventory_management/container/location_picker.html" %}
+                    {% endif %}
+                </div>
+            {% endwith %}
+        {% endif %}
+        {# Container #}
+        {% with state=states.container %}
+            <div class="container mt-4 border border-3 rounded p-3 {% if state == "done" %}border-success{% elif state == "active" %}border-primary{% elif state == "waiting" %}border-secondary-subtle bg-body-tertiary{% else %}border-secondary{% endif %}">
+                {% if component.component_type == "create" %}
+                    {% include "inventory_management/for_form/section_heading.html" with title="4. Container Info" %}
+                {% else %}
+                    {% include "inventory_management/for_form/section_heading.html" with title="1. Container Info" %}
+                {% endif %}
+                {# In the create form, this waits until the sections above are done #}
+                {% if state == "waiting" %}
+                    <p class="text-muted mb-0">Complete the sections above first.</p>
+                {% else %}
+                    <div class="row">
+                        {# the create form sets these in the batch and location sections #}
+                        {% if component.component_type != "create" %}
+                            <div class="col-md-4">{% htmx_number_input name="batch_id" label="Batch ID" placeholder="1234" %}</div>
+                        {% endif %}
+                        <div class="col-md-4">
+                            {% htmx_selectbox name="container_type" label="Container Type" options=component.table.container_type_options %}
+                        </div>
+                        {% if component.component_type != "create" %}
+                            <div class="col-md-4">
+                                {% htmx_selectbox name="location_id" label="Storage Location" options=component.location_options defer=False required=True %}
+                            </div>
+                        {% endif %}
+                        <div class="col-md-4">{% htmx_text_input name="barcode" placeholder="use scanner" %}</div>
+                    </div>
+                    <div class="row">
+                        <div class="col-md-4">
+                            {% htmx_number_input name="initial_amount" label="Amount" placeholder="the initial amount of material" defer=False required=True %}
+                        </div>
+                        <div class="col-md-4">
+                            {% htmx_selectbox name="amount_units" options=component.table.amount_units_options defer=False required=True %}
+                        </div>
+                    </div>
+                    <div class="row">
+                        <div class="col-sm">{% include "core/basic_elements/comments.html" %}</div>
+                    </div>
+                {% endif %}
             </div>
-            <div class="col-md-4">{% htmx_text_input name="barcode" placeholder="(optional) use scanner" %}</div>
-        </div>
-        <div class="row">
-            <div class="col-md-4">
-                {% htmx_number_input name="initial_amount" label="Amount" placeholder="the initial amount of material" %}
+        {% endwith %}
+        {# The container section is only done once all of the sections are #}
+        {% if component.component_type != "create" %}
+            {% include "data_explorer/dynamic_submit_button.html" %}
+        {% elif states.container == "done" %}
+            <div class="text-center pt-2">
+                {% for error in component.form_errors %}
+                    {% alert message=error theme="danger" %}
+                {% endfor %}
+                {% htmx_button method_name="submit_form" label="Register Container" icon="check-circle" %}
             </div>
-            <div class="col-md-4">{% htmx_selectbox name="amount_units" options=component.table.amount_units_options %}</div>
-        </div>
-        <div class="row">
-            <div class="col-sm">{% include "core/forms/comments.html" %}</div>
-        </div>
-    </div>
-    {% include "data_explorer/dynamic_submit_button.html" %}
+        {% else %}
+            <p class="text-center text-muted mt-3">Complete each section above to register this container.</p>
+        {% endif %}
+    {% endwith %}
 {% endblock %}

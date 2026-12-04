@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-
 """
 This defines commands for S3 bucket operations. All commands are
 accessible through the `simmate dev s3` command.
@@ -9,7 +7,9 @@ from pathlib import Path
 
 import typer
 
-s3_app = typer.Typer(rich_markup_mode="markdown")
+from simmate.command_line.utilities import AlphabeticalGroup
+
+s3_app = typer.Typer(rich_markup_mode="markdown", cls=AlphabeticalGroup)
 
 
 @s3_app.callback(no_args_is_help=True)
@@ -17,7 +17,6 @@ def s3():
     """
     Commands for uploading, downloading, and browsing the configured S3 bucket.
     """
-    pass
 
 
 @s3_app.command()
