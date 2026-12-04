@@ -1,10 +1,8 @@
-# -*- coding: utf-8 -*-
-
-import logging
-
 from pymatgen.analysis.diffusion.neb.pathfinder import (
     MigrationHop as PymatgenMigrationHop,
 )
+
+from simmate.utils import logger
 
 
 class MigrationHop(PymatgenMigrationHop):
@@ -28,12 +26,9 @@ class MigrationHop(PymatgenMigrationHop):
 
         if isinstance(migration_hop, PymatgenMigrationHop):
             migration_hop_cleaned = migration_hop
-        elif isinstance(migration_hop, dict) and "@module" in migration_hop.keys():
+        elif isinstance(migration_hop, dict) and "@module" in migration_hop:
             migration_hop_cleaned = cls.from_dict(migration_hop)
-        elif (
-            isinstance(migration_hop, dict)
-            and "migration_hop_table" in migration_hop.keys()
-        ):
+        elif isinstance(migration_hop, dict) and "migration_hop_table" in migration_hop:
             is_from_past_calc = True
             migration_hop_cleaned = cls.from_database_dict(migration_hop)
         else:
@@ -90,13 +85,13 @@ class MigrationHop(PymatgenMigrationHop):
         # The parent method doesn't work as itended... I don't want to fix it,
         # so I just warn users.
         if supercell_start.num_sites < min_atoms or supercell_end.num_sites > max_atoms:
-            logging.warning(
+            logger.warning(
                 f"Failed to meet min_atoms={min_atoms} and max_atoms={max_atoms} "
                 "requirements when making supercell. Resulted in"
                 f" {supercell_start.num_sites} atoms."
             )
         if min(supercell_start.lattice.lengths) < min_length:
-            logging.warning(
+            logger.warning(
                 "Failed to meet min_length={min_length} requirement when"
                 " making supercell. Resulted in lattice vectors lengths of "
                 f"{supercell_start.lattice.lengths}."
@@ -106,7 +101,7 @@ class MigrationHop(PymatgenMigrationHop):
         # to mess with, so I just hack fix here.
         try:
             assert supercell_start != supercell_end
-        except:
+        except Exception:
             raise Exception(
                 "This structure has a bug due to a rounding error. "
                 "Our team is aware of this bug and it has been fixed for the next "

@@ -1,6 +1,3 @@
-# -*- coding: utf-8 -*-
-
-import logging
 from pathlib import Path
 
 import numpy as np
@@ -9,6 +6,7 @@ from pandas import DataFrame
 
 from simmate.database.core import table_column
 from simmate.database.mixins import Calculation, Structure
+from simmate.utils import logger
 
 
 class Bader(Structure, Calculation):
@@ -182,8 +180,8 @@ class Bader(Structure, Calculation):
             data["oxidation_states"] = bader.get_oxidation_from_potcar(
                 directory / "POTCAR"
             ).tolist()
-        except:
-            logging.warning(
+        except Exception:
+            logger.warning(
                 "No POTCAR found in file. Oxidation states will not be calculated"
             )
 

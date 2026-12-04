@@ -1,18 +1,14 @@
-# -*- coding: utf-8 -*-
-
-import logging
-
 import numpy
 import pandas
 import requests
 
 from simmate.config import settings
+from simmate.utils import logger
 
 from ..mappings import EthereumMappings
 
 
 class AlchemyClient:
-
     api_key = settings.ethereum.alchemy.api_key
 
     # used in building the base api endpoint like https://eth-mainnet.g.alchemy.com/v2/
@@ -54,7 +50,7 @@ class AlchemyClient:
     def get_all_transaction_data(cls) -> pandas.DataFrame:
         all_data = []
         for ens_name, address in EthereumMappings.wallet_addresses.items():
-            logging.info(f"Loading transactions for '{ens_name}'")
+            logger.info(f"Loading transactions for '{ens_name}'")
             data = cls.get_transactions(address=address)
             data["ens_name"] = ens_name
             all_data.append(data)
@@ -64,7 +60,7 @@ class AlchemyClient:
     def get_transactions(cls, address: str):
         all_data = []
         for chain in cls.chain_map:
-            logging.info(f"Loading from '{chain}' chain")
+            logger.info(f"Loading from '{chain}' chain")
             data = cls.get_transactions_for_chain(
                 chain=chain,
                 address=address,
@@ -127,19 +123,18 @@ class AlchemyClient:
         token_verified_list = []
         amount_normalized_list = []
         for t_data in df.rawContract:
-
             # Get token name
             token_address = t_data.get("address", None)
             if token_address == None:
                 token_name = "ETH"
             else:
-                token_name = [
+                token_name = next(
                     name
                     for name, t_address in EthereumMappings.token_addresses[
                         chain
                     ].items()
                     if t_address.lower() == token_address.lower()
-                ][0]
+                )
             token_verified_list.append(token_name)
 
             # convert to proper units
@@ -158,7 +153,7 @@ class AlchemyClient:
     def get_all_balance_data(cls) -> pandas.DataFrame:
         all_data = []
         for ens_name, address in EthereumMappings.wallet_addresses.items():
-            logging.info(f"Loading balances for '{ens_name}'")
+            logger.info(f"Loading balances for '{ens_name}'")
             balances = cls.get_balances(address=address)
             # flatten balances dict into a single dict
             balances_flat = {}
@@ -179,8 +174,8 @@ class AlchemyClient:
     @classmethod
     def get_balances(cls, address: str) -> dict:
         balances = {}
-        for chain in cls.chain_map.keys():
-            logging.info(f"Loading from '{chain}' chain")
+        for chain in cls.chain_map:
+            logger.info(f"Loading from '{chain}' chain")
             chain_balances = cls.get_balances_for_chain(address, chain)[
                 ["token_name", "token_amount"]
             ].to_dict(orient="records")
@@ -223,11 +218,11 @@ class AlchemyClient:
         token_amounts = []
         for row in df.itertuples():
             if row.contractAddress != "null":
-                token_name = [
+                token_name = next(
                     name
                     for name, address in EthereumMappings.token_addresses[chain].items()
                     if address == row.contractAddress.lower()
-                ][0]
+                )
             else:
                 token_name = "ETH"
             precision = EthereumMappings.token_precisions[token_name]
@@ -261,13 +256,13 @@ class AlchemyClient:
         response = requests.post(api_url, json=payload)
         response.raise_for_status()
         data = response.json()
-        assert "result" in data.keys()
+        assert "result" in data
 
         # TODO: catch errors that give 200 return code but error message response
 
         # perform a recursive call if the results are over multiple pages
-        if recursive and "pageKey" in data["result"].keys():
-            logging.info("API Results are paginated. Enumerating next.")
+        if recursive and "pageKey" in data["result"]:
+            logger.info("API Results are paginated. Enumerating next.")
 
             full_results = cls.get_response(
                 method=method,

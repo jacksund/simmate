@@ -1,6 +1,3 @@
-# -*- coding: utf-8 -*-
-
-import logging
 import shutil
 import urllib.request
 import zipfile
@@ -14,6 +11,7 @@ from simmate.database.core import table_column
 from simmate.database.mixins import Structure, ThirdPartyData
 from simmate.database.utils import batch_bulk_create
 from simmate.toolkit import Structure as ToolkitStructure
+from simmate.utils import logger
 
 
 class OqmdStructure(ThirdPartyData, Structure):
@@ -27,6 +25,7 @@ class OqmdStructure(ThirdPartyData, Structure):
 
     class Meta:
         db_table = "oqmd__structures"
+        verbose_name = "OQMD Structure"
 
     # -------------------------------------------------------------------------
 
@@ -49,6 +48,17 @@ class OqmdStructure(ThirdPartyData, Structure):
     archive_fields = ["formation_energy"]
 
     # -------------------------------------------------------------------------
+
+    substance = table_column.ForeignKey(
+        "inventory_management.Substance",
+        on_delete=table_column.SET_NULL,
+        related_name="oqmd_entries",
+        blank=True,
+        null=True,
+    )
+    """
+    The registered substance that this entry corresponds to, if any.
+    """
 
     energy_per_atom = table_column.FloatField(blank=True, null=True)
     """
@@ -100,7 +110,7 @@ class OqmdStructure(ThirdPartyData, Structure):
             file_path = base_directory / filename
             files[filename] = file_path
             if not file_path.exists():
-                logging.info(f"Downloading {filename}...")
+                logger.info(f"Downloading {filename}...")
                 url = f"https://assets.simmate.org/oqmd/raw/{filename}"
                 urllib.request.urlretrieve(url, file_path)
 
@@ -111,7 +121,7 @@ class OqmdStructure(ThirdPartyData, Structure):
         energy_dict = dict(zip(df["oqmd_id"], df["final_energy"]))
 
         if only_add_new_cifs:
-            logging.info("Gathering existing IDs...")
+            logger.info("Gathering existing IDs...")
             existing_ids = set(cls.objects.values_list("id", flat=True))
         else:
             existing_ids = set()

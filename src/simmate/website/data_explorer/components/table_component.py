@@ -1,6 +1,6 @@
-# -*- coding: utf-8 -*-
-
+from django.core.exceptions import PermissionDenied
 from django.shortcuts import redirect
+from django.utils.functional import classproperty
 
 from simmate.database.core import DatabaseTable
 from simmate.website.htmx.components import HtmxComponent
@@ -98,13 +98,11 @@ class TableComponent(
 
     # -------------------------------------------------------------------------
 
-    @classmethod
-    @property
+    @classproperty
     def display_name(cls):
         return cls.table.table_name
 
-    @classmethod
-    @property
+    @classproperty
     def description_short(cls):
         return ""
 
@@ -117,8 +115,36 @@ class TableComponent(
 
         try:
             return TableCount.objects.get(table_name=self.table.table_name).row_count
-        except:
+        except Exception:
             return None
+
+    # -------------------------------------------------------------------------
+
+    @classmethod
+    def has_permission(
+        cls,
+        user,
+        component_type: str,
+        table_entry: DatabaseTable = None,
+    ) -> bool:
+        """
+        Whether a user is allowed to use this component type. Override this
+        to restrict who can create or update entries in a table. The default
+        allows everyone.
+
+        This is checked when the component mounts (so it also blocks all htmx
+        actions), and by the `user_can` template tag to hide buttons.
+
+        Args:
+            user: The Django user making the request.
+            component_type: The type being used (e.g. "create" or "update").
+            table_entry: The entry being viewed or updated. This is None for
+                types that do not act on a single existing entry (e.g. "create").
+
+        Returns:
+            True if the user is allowed to use this component type.
+        """
+        return True
 
     # -------------------------------------------------------------------------
 
@@ -166,6 +192,16 @@ class TableComponent(
         else:
             raise Exception(f"Unknown component_type is set: {self.component_type}")
 
+        # Checked after the type-specific mount so that `table_entry` is set
+        # in update mode. Raising here means the component is never cached,
+        # so none of its htmx actions can be called either.
+        user = getattr(self.request, "user", None)
+        if not self.has_permission(user, self.component_type, self.table_entry):
+            raise PermissionDenied(
+                f"You do not have permission to {self.component_type} "
+                f"entries in the {self.table.table_name} table."
+            )
+
         self.mount_url_info()
         self.mount_extra()
 
@@ -208,6 +244,11 @@ class TableComponent(
             if self.component_type == "search"
             else self.request.get_full_path()
         )
+        # The bulk-update form is shown on a table's page, where the GET params
+        # are filters for the table (e.g. `?project_id=1&page_size=100`). These
+        # must not be saved to every selected entry.
+        if self.component_type == "update_many":
+            return
         # and then GET params
         get_kwargs = parse_request_get(self.request)
         self.form_data.update(get_kwargs)
@@ -246,7 +287,7 @@ class TableComponent(
 
         self.check_form_hook()
 
-        return True if not self.form_errors else False
+        return not self.form_errors
 
     def check_form_hook(self) -> bool:
         return True  # default is there's nothing extra to check
@@ -375,5 +416,17 @@ class TableComponent(
     @classmethod
     def get_extra_entry_context(cls, request, table_entry) -> dict:
         return {}  # default to nothing extra
+
+    @classmethod
+    def get_download_entry(cls, table_entry, view_format: str):
+        """
+        Gives the database object that file downloads of an entry (e.g.
+        `?format=sdf` or `?format=cif`) are written from.
+
+        By default, this is the entry itself. Tables that link to a molecule
+        or structure (rather than storing one) can give the linked object
+        instead, or None if there is nothing to download in that format.
+        """
+        return table_entry
 
     # -------------------------------------------------------------------------

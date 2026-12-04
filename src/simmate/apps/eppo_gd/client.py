@@ -1,15 +1,13 @@
-# -*- coding: utf-8 -*-
-
-import logging
 import warnings
 
 import requests
 from bs4 import BeautifulSoup
 from rich.progress import track
 
+from simmate.utils import logger
+
 
 class EppoWebScrapper:
-
     @classmethod
     def get_all_eppo_code_data(cls, eppo_codes: list[str], **kwargs) -> list[dict]:
         return [cls.get_eppo_code_data(code, **kwargs) for code in track(eppo_codes)]
@@ -41,7 +39,7 @@ class EppoWebScrapper:
         if response.status_code == 200:
             html_content = response.text
         elif response.status_code == 404:
-            logging.warning(f"Failed to find EPPO code: {eppo_code}")
+            logger.warning(f"Failed to find EPPO code: {eppo_code}")
             return None
         else:
             raise Exception(
@@ -63,7 +61,6 @@ class EppoWebScrapper:
         # all sections. we therefore iterate and figure out what we have on the fly
         data_final = {"eppo_source": "eppo_global_db"}
         for header_div in header_divs:
-
             # The first text of each section shows it's content. This is in a <span>
             # that is the first element in the main <div>
             header_text = header_div.text

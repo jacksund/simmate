@@ -1,12 +1,9 @@
-# -*- coding: utf-8 -*-
-
-import logging
-
 from rich.progress import track
 
 from simmate.apps.rdkit.models import Molecule
 from simmate.database.core import table_column
 from simmate.database.mixins import ThirdPartyData
+from simmate.utils import logger
 
 from ..web_scraper import BcpcWebScraper
 
@@ -30,11 +27,23 @@ class BcpcIsoPesticide(ThirdPartyData, Molecule):
 
     class Meta:
         db_table = "bcpc__iso_pesticides__molecules"
+        verbose_name = "BCPC ISO Pesticide"
 
     is_redistribution_allowed = False
 
     external_website = "http://www.bcpcpesticidecompendium.org/index.html"
     source_doi = "http://www.bcpcpesticidecompendium.org/index_cn_frame.html"
+
+    substance = table_column.ForeignKey(
+        "inventory_management.Substance",
+        on_delete=table_column.SET_NULL,
+        related_name="bcpc_entries",
+        blank=True,
+        null=True,
+    )
+    """
+    The registered substance that this entry corresponds to, if any.
+    """
 
     name = table_column.TextField(blank=True, null=True)
 
@@ -81,7 +90,7 @@ class BcpcIsoPesticide(ThirdPartyData, Molecule):
             **kwargs,
         )
 
-        logging.info("Saving to simmate database...")
+        logger.info("Saving to simmate database...")
         for entry_data in track(all_data):
             entry_name = entry_data.pop("name")
             cls.objects.update_or_create(
@@ -92,5 +101,5 @@ class BcpcIsoPesticide(ThirdPartyData, Molecule):
                 ),
             )
 
-        logging.info("Adding molecule fingerprints...")
+        logger.info("Adding molecule fingerprints...")
         cls.populate_fingerprint_database()

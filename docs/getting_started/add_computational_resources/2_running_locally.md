@@ -11,7 +11,7 @@ In this tutorial, we'll start a worker on your computer and submit a job for it 
 Open a terminal and run the following command. This starts a worker that will stay "on duty" until you stop it (with `Ctrl+C`).
 
 ```bash
-simmate compute start-worker
+simmate compute worker start
 ```
 
 Your worker is now polling the database: *"Any jobs? (... wait a little ...) Any jobs now?"* Since the queue is empty, it will just continue to wait.
@@ -66,7 +66,7 @@ Switch back to your **first terminal** (where the worker is running). You'll see
 
 1. The `run-cloud` command created a **WorkItem** in your database with a status of `Pending`.
 2. The **Worker** saw the `Pending` job, changed its status to `Running`, and executed the workflow.
-3. When finished, the **Worker** updated the status to `Finished` (or `Completed`) and saved the results.
+3. When finished, the **Worker** updated the status to `Completed` and saved the results.
 
 This simple workflow is the foundation for everything you'll do with Simmate. Whether you're running 1 job on your laptop or 10,000 jobs on a supercomputer, the process is the same.
 

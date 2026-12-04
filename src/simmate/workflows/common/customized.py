@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-
 """
 # Example use
 
@@ -38,18 +36,16 @@ input_parameters:
 ```
 """
 
-import logging
+from simmate.utils import logger
 
 from ..core import Workflow
-from .s3 import S3Workflow
+from .shell import ShellWorkflow
 
 
 class Customized__Toolkit__UserConfig(Workflow):
     """
     "VASP calculation with updated INCAR/POTCAR settings
     """
-
-    use_database = False
 
     is_hidden = True
 
@@ -60,17 +56,17 @@ class Customized__Toolkit__UserConfig(Workflow):
         input_parameters: dict,
         **kwargs,
     ):
-        logging.warning(
+        logger.warning(
             "WARNING: customized workflows are meant only for quick testing. "
             "If you are using custom settings regularly, we highly recommend "
             "making a new workflow inside a Simmate project instead. "
             "Read through the tutorials for more information."
         )
 
-        # ensure this workflow has a S3Task class attribute
-        if not issubclass(workflow_base, S3Workflow):
-            raise Exception(
-                "Dynamically updating settings is only supported for S3Workflows"
+        # ensure this workflow is a ShellWorkflow
+        if not issubclass(workflow_base, ShellWorkflow):
+            raise TypeError(
+                "Dynamically updating settings is only supported for ShellWorkflows"
             )
 
         # we can't just copy the workflow and update attributes, as this will update
@@ -79,7 +75,7 @@ class Customized__Toolkit__UserConfig(Workflow):
         # to copy and update relevant attributes before subclassing at the end.
         #   see https://stackoverflow.com/questions/9541025/
 
-        # we start with the original s3workflow class and keep track of
+        # we start with the original ShellWorkflow class and keep track of
         # attributes we need to update.
         final_attributes = {}
 
@@ -94,8 +90,8 @@ class Customized__Toolkit__UserConfig(Workflow):
             # If a user sets EDIFF = 1e-3 and there is EDIFF__per_atom in the
             # incar dictionary, we need to remove that key as well. We therefore
             # remove all other "examplekey__*" settings from the dictionary.
-            for update_key in update_values.keys():
-                for subkey in original_config.keys():
+            for update_key in update_values:
+                for subkey in original_config:
                     if subkey.startswith(f"{update_key}__"):
                         new_config.pop(subkey)
             # BUG: what about keywords like multiple_keywords__smart_ldau? I may need
@@ -106,7 +102,7 @@ class Customized__Toolkit__UserConfig(Workflow):
 
             final_attributes[update_attribute] = new_config
 
-        # Dynamically create a subclass of the original s3task
+        # Dynamically create a subclass of the original ShellWorkflow
         NewWorkflow = type(
             f"{workflow_base.__name__}Custom", (workflow_base,), final_attributes
         )

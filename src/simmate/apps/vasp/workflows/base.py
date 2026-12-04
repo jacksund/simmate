@@ -1,12 +1,12 @@
-# -*- coding: utf-8 -*-
-
 import shutil
 from pathlib import Path
+
+from django.utils.functional import classproperty
 
 from simmate.apps.vasp.inputs import Incar, Kpoints, Poscar, Potcar
 from simmate.config import settings
 from simmate.toolkit import Structure
-from simmate.workflows.common import S3Workflow, StructureWorkflow
+from simmate.workflows.common import ShellWorkflow, StructureWorkflow
 
 
 def get_default_parallel_settings():
@@ -28,10 +28,12 @@ def get_default_parallel_settings():
         return {}
 
 
-class VaspWorkflow(S3Workflow, StructureWorkflow):
+class VaspWorkflow(ShellWorkflow, StructureWorkflow):
     _parameter_methods = (
-        S3Workflow._parameter_methods + StructureWorkflow._parameter_methods
+        ShellWorkflow._parameter_methods + StructureWorkflow._parameter_methods
     )
+
+    use_database = True
 
     required_files = ["INCAR", "POTCAR", "POSCAR"]
     exclude_from_archives = ["POTCAR"]
@@ -48,8 +50,7 @@ class VaspWorkflow(S3Workflow, StructureWorkflow):
 
     # INCAR configuration
 
-    @classmethod
-    @property
+    @classproperty
     def incar(cls) -> dict:
         """
         The INCAR configuration settings that will be used for this workflow.
@@ -95,7 +96,7 @@ class VaspWorkflow(S3Workflow, StructureWorkflow):
                 # Check if there is a modifier version of the key that
                 # needs removed.
                 # For example, a new "EDIFF" would replace "EDIFF__per_atom"
-                for original_key in parent_incar.keys():
+                for original_key in parent_incar:
                     if original_key.split("__")[0] == key.split("__")[0]:
                         final_incar.pop(original_key)
                 # OPIMIZE: maybe move this logic to the Incar class

@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-
 import base64
 import io
 import json
@@ -88,10 +86,10 @@ def parse_multiselect(select_list: any) -> list:
     if isinstance(select_list, str) and "--and--" in select_list:
         select_list = select_list.split("--and--")
         # Its common to have a list of IDs (integers)
-        if all([i.isnumeric() for i in select_list]):
+        if all(i.isnumeric() for i in select_list):
             select_list = [int(i) for i in select_list]
 
-    elif isinstance(select_list, str) or isinstance(select_list, int):
+    elif isinstance(select_list, (str, int)):
         select_list = [select_list]  # lone id that needs placed in list
 
     return select_list
@@ -228,12 +226,12 @@ def parse_request_get(
     extra_kwargs = {
         key: url_get_args.pop(key)
         for key in ["order_by", "limit", "page", "page_size"]
-        if key in url_get_args.keys()
+        if key in url_get_args
     }
 
     # special case for "format", which is only used to determine how to
     # render the results. This is thrown out if it is not requested
-    if include_format and "format" in url_get_args.keys():
+    if include_format and "format" in url_get_args:
         extra_kwargs["format"] = url_get_args.pop("format", "html")
     else:
         # try removing whether its there or not
@@ -244,3 +242,46 @@ def parse_request_get(
         if group_filters
         else {**url_get_args, **extra_kwargs}
     )
+
+
+BUILTIN_WEBSITE_APPS = [
+    "simmate.website.configs.ComputeManagementConfig",
+    "simmate.apps.configs.ProjectManagementConfig",
+    "simmate.apps.configs.InventoryManagementConfig",
+]
+"""
+Built-in website apps that are exposed under `apps/` alongside `settings.apps`.
+"""
+
+
+def get_website_apps() -> list[dict]:
+    """
+    Returns every app that supplies a `urls` module and should be served on
+    this server, including its url namespace and route prefix.
+
+    Apps can set `url_prefix` on their AppConfig to change the route (it
+    defaults to the app's module name, which is also always the namespace).
+    """
+    # local import to avoid circular imports during django setup
+    from simmate.config import settings
+    from simmate.utils import get_app_submodule, get_class
+
+    website_apps = []
+    for app_name in [*BUILTIN_WEBSITE_APPS, *settings.apps]:
+        urls_path = get_app_submodule(app_name, "urls")
+        if not urls_path:
+            continue
+        app_config = get_class(app_name)
+        # some apps (e.g. dev tools) should never be exposed on a production server
+        if getattr(app_config, "debug_only", False) and not settings.website.debug:
+            continue
+        namespace = urls_path.split(".")[-2]
+        website_apps.append(
+            {
+                "config": app_config,
+                "urls_path": urls_path,
+                "namespace": namespace,
+                "url_prefix": getattr(app_config, "url_prefix", namespace),
+            }
+        )
+    return website_apps

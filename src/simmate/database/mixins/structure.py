@@ -1,11 +1,8 @@
-# -*- coding: utf-8 -*-
-
 from django.db.models import Func
 from scipy.constants import Avogadro
 
 from simmate.config import settings
 from simmate.toolkit import Structure as ToolkitStructure
-from simmate.toolkit.validators.fingerprint import PartialCrystalNNFingerprint
 from simmate.utils import get_chemical_subsystems
 
 from ..core import DatabaseTable, SearchResults, table_column
@@ -14,7 +11,6 @@ from .symmetry import Spacegroup
 
 # UNDER DEV -- Not used elsewhere yet
 class StructureSearchResults(SearchResults):
-
     def filter_similarity(
         self,
         structure: ToolkitStructure,
@@ -31,11 +27,11 @@ class StructureSearchResults(SearchResults):
         to be transferred to the local cpu).
         """
         #############################################
-        NotImplementedError("Method still in testing")
+        raise NotImplementedError("Method still in testing")
         #############################################
 
         if settings.database_backend != "postgresql":
-            NotImplementedError(
+            raise NotImplementedError(
                 "Similarity searches in-database are not supported outside of "
                 "postgres. You can still use the toolkit's SimilarityFilter "
                 "to handle this outside the database though."
@@ -100,13 +96,7 @@ class StructureSearchResults(SearchResults):
             structure = ToolkitStructure.from_dynamic(structure)
 
         # get new structure feature
-        featurizer = PartialCrystalNNFingerprint.get_featurizer(
-            composition=structure.composition
-        )
-        new_fingerprint = featurizer.featurize(structure)
-        fingerprint_str = str(new_fingerprint)
-        # TODO: this is used in several places and should probably be a property
-        # of our toolkit structure class
+        fingerprint_str = str(list(structure.get_fingerprint()))
 
         queryset = self.annotate(
             similarity=Func(
@@ -313,7 +303,7 @@ class Structure(DatabaseTable):
         # Grab the "include_subsystems" field from the filter form. Note, this
         # value will be given as a string which we convert to a python boolean
         include_subsystems = self.data.dict().get("include_subsystems", "false")
-        include_subsystems = True if include_subsystems == "true" else False
+        include_subsystems = include_subsystems == "true"
 
         # TODO:
         # Make sure that the chemical system is made of valid elements and
@@ -379,10 +369,7 @@ class Structure(DatabaseTable):
 
         # TODO:
         # Generate fingerprint
-        # featurizer = PartialCrystalNNFingerprint.get_featurizer(
-        #     composition=structure.composition
-        # )
-        # fingerprint = featurizer.featurize(structure)
+        # fingerprint = structure.get_fingerprint()
 
         # Given a pymatgen structure object, this will return a database structure
         # object, but will NOT save it to the database yet. The kwargs input

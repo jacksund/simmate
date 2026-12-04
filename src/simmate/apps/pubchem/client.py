@@ -1,17 +1,14 @@
-# -*- coding: utf-8 -*-
-
-import logging
+from contextlib import suppress
 
 import requests
 from bs4 import BeautifulSoup
 
 from simmate.config import settings
 from simmate.toolkit import Molecule
-from simmate.utils import download_file, get_directory
+from simmate.utils import download_file, get_directory, logger
 
 
 class PubChemClient:
-
     # DEV-NOTE:
     # You can do a lot of this with PubChemPy, but that package hasn't been updated
     # since 2016, and it's pretty outdated. We just implement our version
@@ -79,12 +76,10 @@ class PubChemClient:
 
         # revert to searching via cas which is more robust
         for cas_number in cas_numbers:
-            try:
+            with suppress(Exception):
                 # !!! we just use the first cas number that works
                 assert cls.get_data_from_cas_number(cas_number)
                 return cas_number
-            except:
-                continue
 
     # -------------------------------------------------------------------------
 
@@ -191,29 +186,28 @@ class PubChemClient:
     @classmethod
     def download_all_compounds(cls):
 
-        logging.info("Starting download of PubChem data...")
+        logger.info("Starting download of PubChem data...")
 
         target_dir = get_directory(settings.config_directory / "pubchem")
 
         # 1. Get the list of all available files
         all_files = cls.get_compound_file_list()
-        logging.info(f"Found {len(all_files)} files to download.")
+        logger.info(f"Found {len(all_files)} files to download.")
 
         # 2. Iterate and download
         for filename in all_files:
-
             full_url = f"{cls.PUBCHEM_FTP_URL}{filename}"
             local_path = target_dir / filename
 
             # Check if file already exists to avoid redundant downloads
             if local_path.exists():
-                logging.info(f"Skipping {filename} (already exists)")
+                logger.info(f"Skipping {filename} (already exists)")
                 continue
 
-            logging.info(f"Downloading {filename}...")
+            logger.info(f"Downloading {filename}...")
             try:
                 download_file(full_url, local_path)
             except Exception as e:
-                logging.warning(f"Error downloading {filename}: {e}")
+                logger.warning(f"Error downloading {filename}: {e}")
 
-        logging.info("Done!")
+        logger.info("Done!")

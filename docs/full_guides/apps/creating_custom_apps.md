@@ -16,7 +16,7 @@ With this in mind, it is helpful to know that all of our Simmate apps are really
 ## Step-by-Step Tutorials
 
 1. [Django's official tutorial](https://docs.djangoproject.com/en/5.2/intro/)
-2. [Simmate's getting-start guide](/getting_started/custom_apps/create_an_app.md)
+2. [Simmate's getting-start guide](../../getting_started/custom_apps/create_an_app.md)
 
 !!! tip
     `django` is installed for you when you install `simmate`, so you can start their tutorials without any additional setup.
@@ -27,6 +27,7 @@ All apps follow the same folder structure. While almost every folder is optional
 
 ```
 ├── example_app
+│   ├── ai/              # LLM-backed tools (parsers, assistants)
 │   ├── command_line/    # custom CLI commands
 │   ├── components/      # HTMX/UI components
 │   ├── migrations/      # Database migrations
@@ -52,7 +53,7 @@ There are no restrictions on adding extra python modules to your app. In fact, s
 
 1. To start a new app, navigate to your desired folder for code storage and run:
 ``` bash
-simmate start-project
+simmate init
 ```
 
 2. You will then see a new folder named `my_simmate_project`:
@@ -73,7 +74,7 @@ my_simmate_project/
 3. Edit the files to start building out your new app
 
 !!! tip
-    Once you get the hang of building apps, all of the code in these files will be annoying to go through & delete. There's nothing wrong with building your app out one file at a time, and ingoring the `simmate start-project` command.
+    Once you get the hang of building apps, all of the code in these files will be annoying to go through & delete. There's nothing wrong with building your app out one file at a time, and ingoring the `simmate init` command.
 
 
 ## Register Your App
@@ -107,7 +108,7 @@ from .results import MyTestResults
     Simmate uses the [Django ORM](https://docs.djangoproject.com/en/5.2/topics/db/models/) to manage database tables, so all standard Django model rules apply.
     
 !!! tip
-    Learn more about defining tables in our [Database guides](/full_guides/database/custom_tables.md).
+    Learn more about defining tables in our [Database guides](../database/creating_tables.md).
 
 ## Adding Workflows
 
@@ -125,7 +126,7 @@ from .static_energy import StaticEnergy__Vasp__MyCustom
 ```
 
 !!! tip
-    Read more about building custom workflows in our [Workflow guides](/full_guides/workflows/creating_basic_workflows.md).
+    Read more about building custom workflows in our [Workflow guides](../workflows/creating_basic_workflows.md).
 
 
 ## Adding Web UI (urls/views)
@@ -161,4 +162,25 @@ You could view them in the Simmate website at:
 - `http://127.0.0.1:8000/apps/example_app/my-custom-view/`
 
 !!! tip
-    Read more about custom views in our [Website guides](/full_guides/website/creating_views.md)
+    Read more about custom views in our [Website guides](../website/creating_views.md)
+
+### Customizing your card on the Apps page
+
+Any app with a `urls.py` gets a card on the Apps page (`/apps/`). You can control this card with a few optional attributes on your app's config:
+
+``` python
+from django.apps import AppConfig
+
+class ExampleAppConfig(AppConfig):
+    name = "example_app"
+    verbose_name = "Example App"  # card title
+    description_short = "A dashboard for ..."  # card description
+    url_prefix = "example"  # changes the route to `/apps/example/` (defaults to the module name)
+    app_card_template = "example_app/app_card.html"  # optional custom card contents
+```
+
+If `app_card_template` is set, the template is rendered *inside* the card outline and receives `app` (with `verbose_name`, `description_short`, and `url_prefix`). For the standard styled card, you can include Simmate's built-in card body (`tags` is a comma-separated list):
+
+```html+django
+{% include "core/app_cards/card_body.html" with title="Example App" icon="bi-star" icon_color="text-primary" tags="Tables, Plots, Workflows" description="A dashboard for ..." url=app.url_prefix|add:"/" button_text="Open Example App" %}
+```

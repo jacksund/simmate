@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-
 import polars
 from rich.progress import track
 
@@ -34,6 +32,7 @@ class ChemblMolecule(ThirdPartyData, Molecule):
 
     class Meta:
         db_table = "chembl__molecules"
+        verbose_name = "ChEMBL Molecule"
 
     external_website = "https://www.ebi.ac.uk/chembl/beta/"
     source_doi = "https://doi.org/10.1093/nar/gky1075"
@@ -61,6 +60,17 @@ class ChemblMolecule(ThirdPartyData, Molecule):
     ]
 
     # Note: 'id' is set to the 'molregno' from the ChEMBL database.
+
+    substance = table_column.ForeignKey(
+        "inventory_management.Substance",
+        on_delete=table_column.SET_NULL,
+        related_name="chembl_entries",
+        blank=True,
+        null=True,
+    )
+    """
+    The registered substance that this entry corresponds to, if any.
+    """
 
     chembl_id = table_column.CharField(max_length=25, blank=True, null=True)
     """

@@ -1,6 +1,3 @@
-# -*- coding: utf-8 -*-
-
-import logging
 import shutil
 from pathlib import Path
 
@@ -8,6 +5,7 @@ from pymatgen.analysis.transition_state import NEBAnalysis
 from pymatgen.io.vasp.outputs import Vasprun as VasprunPymatgen
 
 from simmate.apps.vasp.inputs import Incar
+from simmate.utils import logger
 
 
 class Vasprun(VasprunPymatgen):
@@ -19,7 +17,7 @@ class Vasprun(VasprunPymatgen):
         # special-case: check if we have an NEB directory, and if so,
         # we need to switch to the NEB method
         incar = Incar.from_file(directory / "INCAR")
-        if "IMAGES" in incar.keys():
+        if "IMAGES" in incar:
             return cls.from_neb_directory(directory)
 
         vasprun_filename = directory / "vasprun.xml"
@@ -33,8 +31,8 @@ class Vasprun(VasprunPymatgen):
                 exception_on_bad_xml=True,
                 parse_potcar_file=False,
             )
-        except:
-            logging.warning(
+        except Exception:
+            logger.warning(
                 "XML is malformed. This typically means there's an error with your"
                 " calculation that wasn't caught by your ErrorHandlers. We try"
                 " salvaging data here though."

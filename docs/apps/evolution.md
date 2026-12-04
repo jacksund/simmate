@@ -1,7 +1,4 @@
 !!! danger
-    This app is currently in early testing. It is not advised to use it outside of the Warren Lab.
-
-!!! danger
     :warning::warning: **Ensure you are using a cloud database if your workers are operating on separate machines or an HPC cluster.** :warning::warning:
     
     The default database backend (sqlite) is not designed for parallel connections from different computers. Your calculations will be **slower** and **more prone to errors** with sqlite.
@@ -39,6 +36,7 @@ simmate workflows explore
     subworkflow_kwargs:  # (1)
         command: mpirun -n 8 vasp_std > vasp.out  # (2)
         compress_output: true  # (3)
+        delete_output: true
         # see 'simmate workflows explore' on `relaxation.vasp.staged`
         # for other optional subworkflow_kwargs
     
@@ -50,7 +48,7 @@ simmate workflows explore
 
     1. The default input parameter `subworkflow: relaxation.vasp.staged` is used to analyze each structure. You can modify this workflow's behavior with the `subworkflow_kwargs` setting.
     2. This is the command each relaxation step will use.
-    3. Since you probably won't be reviewing the output files of each calculation, and these results can consume a lot of disk space, this setting will convert completed calculations to `zip` files to save space.
+    3. Since you probably won't be reviewing the output files of each calculation, and these results can consume a lot of disk space, these settings will convert completed calculations to `zip` files and delete the original folders to save space.
     4. The status of individual structures and the writing of output files are checked in cycles. If your average relaxation takes 30 minutes, you don't need to check/update every 60 seconds (the default). Longer sleep steps help reduce database load.
     5. By default, `nsteadystate` is set to 40, meaning the search will maintain 40 total calculations in the queue at all times, regardless of the number of available workers. **The number of workers (not `nsteadystate`) controls the number of parallel calculations.** Only change this value if you want more than 40 calculations to run in parallel, which requires >40 running workers. Therefore, you can increase this value if needed, but **do NOT decrease `nsteadystate`**.
 
@@ -59,23 +57,23 @@ simmate workflows explore
 simmate workflows run my_search.yaml
 ```
 
-5) Start workers by submitting the `start-worker` command to a cluster's queue (e.g., SLURM) or wherever you want jobs to run. Submit as many workers as the number of workflows you want to run in parallel:
+5) Start workers by submitting the `simmate compute worker start` command to a cluster's queue (e.g., SLURM) or wherever you want jobs to run. Submit as many workers as the number of workflows you want to run in parallel:
 === "Basic Worker"
     ``` shell
-    simmate compute start-worker
+    simmate compute worker start
     ```
 === "Best-Practice Worker"
     ``` shell
     # (1)
-    simmate compute start-worker --close-on-empty-queue --nitems-max 10
+    simmate compute worker start --close-on-empty-queue --nitems-max 10
     ```
     
     1. `--close-on-empty-queue` shuts down the worker when the queue is empty, freeing up computational resources. `--nitems-max` limits the number of workflows each worker will run. Short-lived workers help maintain the health of a cluster and allow other SLURM jobs to cycle through the queue, preventing resource hogging.
 
 6) Monitor the output and log files for any issues. Important error information can also be accessed via the command line:
 ``` bash
-simmate compute stats
-simmate compute error-summary
+simmate compute workitems stats
+simmate compute workitems errors
 ```
 
 7) Submit new workers or cancel stale workers as needed.
@@ -97,7 +95,7 @@ simmate workflows run my_search.yaml
 
 4. Submit workers as needed
 ``` shell
-simmate compute start-worker
+simmate compute worker start
 ```
 
 -------------------------------------------------------------------------------

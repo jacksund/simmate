@@ -14,6 +14,7 @@ class AflowStructure(ThirdPartyData, Structure, Thermodynamics):
 
     class Meta:
         db_table = "aflow__structures"
+        verbose_name = "AFLOW Structure"
 
     external_website = "http://www.aflowlib.org/"
     source_doi = "https://doi.org/10.1016/j.commatsci.2012.02.005"
@@ -22,6 +23,17 @@ class AflowStructure(ThirdPartyData, Structure, Thermodynamics):
     id = table_column.CharField(max_length=25, primary_key=True)
     """
     The id used to represent the structure (ex: "aflow-12345")
+    """
+
+    substance = table_column.ForeignKey(
+        "inventory_management.Substance",
+        on_delete=table_column.SET_NULL,
+        related_name="aflow_entries",
+        blank=True,
+        null=True,
+    )
+    """
+    The registered substance that this entry corresponds to, if any.
     """
 
     @property

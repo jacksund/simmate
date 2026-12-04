@@ -1,7 +1,4 @@
-# -*- coding: utf-8 -*-
-
 import itertools
-import logging
 from functools import cached_property
 from pathlib import Path
 from typing import Literal
@@ -14,6 +11,8 @@ from pymatgen.io.vasp import VolumetricData
 from pymatgen.symmetry.analyzer import SpacegroupAnalyzer
 from scipy.interpolate import RegularGridInterpolator
 from scipy.ndimage import label, zoom
+
+from simmate.utils import logger
 
 
 class Grid(VolumetricData):
@@ -438,7 +437,7 @@ class Grid(VolumetricData):
         Returns:
             Grid from the specified file.
         """
-        logging.info(f"Loading {grid_file} from file")
+        logger.info(f"Loading {grid_file} from file")
         # Create string to add structure to.
         poscar, data, _ = cls.parse_file(grid_file)
 
@@ -451,10 +450,10 @@ class Grid(VolumetricData):
         # make sure the pybader package is present
         try:
             from pybader.interface import Bader
-        except:
-            raise Exception(
-                "This method requires the pybader module."
-                "Install this with `conda install -c conda-forge pybader`"
+        except ModuleNotFoundError:
+            raise ModuleNotFoundError(
+                "This method requires `pybader`. Install it with "
+                "`uv pip install pybader`"
             )
         atoms = self.structure.cart_coords
         lattice = self.matrix
@@ -472,7 +471,7 @@ class Grid(VolumetricData):
             cores (int):
                 The number of threads to use when running the Bader algorithm
         """
-        logging.info("Running Bader")
+        logger.info("Running Bader")
         bader = self.to_pybader()
         bader.load_config("speed")
         bader.threads = threads
@@ -560,7 +559,7 @@ class Grid(VolumetricData):
         elif data_type == "charge":
             spin_data = self.spin_data
             # pymatgen uses some custom class as keys here
-            for key in spin_data.keys():
+            for key in spin_data:
                 if key.value == 1:
                     spin_up_data = spin_data[key].copy()
                 elif key.value == -1:
@@ -598,7 +597,7 @@ class Grid(VolumetricData):
 
         """
         if not np.all(grid1.shape == grid2.shape):
-            logging.exception("Grids must have the same size.")
+            logger.exception("Grids must have the same size.")
         total1 = grid1.total
         diff1 = grid1.diff
 
@@ -620,7 +619,7 @@ class Grid(VolumetricData):
         return new_grid
 
     @staticmethod
-    def label(input: NDArray, structure: NDArray = np.ones([3, 3, 3])):
+    def label(input: NDArray, structure: NDArray = np.ones([3, 3, 3])):  # noqa: B008
         """
         Uses scipy's ndimage package to label an array, and corrects for
         periodic boundaries
@@ -635,11 +634,11 @@ class Grid(VolumetricData):
             # pad our featured grid, re-label it, and check if the new labels
             # contain multiple of our previous labels.
             padded_featured_grid = np.pad(labeled_array, 1, "wrap")
-            relabeled_array, label_num = label(padded_featured_grid, structure)
+            relabeled_array, _label_num = label(padded_featured_grid, structure)
         else:
             labeled_array, _ = label(input)
             padded_featured_grid = np.pad(labeled_array, 1, "wrap")
-            relabeled_array, label_num = label(padded_featured_grid)
+            relabeled_array, _label_num = label(padded_featured_grid)
 
         # We want to keep track of which features are connected to each other
         unique_connections = [[] for i in range(len(np.unique(labeled_array)))]
@@ -653,7 +652,6 @@ class Grid(VolumetricData):
             # already have, we want to extend the connection to include any other
             # features in this super feature
             for j in connected_features:
-
                 unique_connections[j].extend([k for k in connected_features if k != j])
 
                 unique_connections[j] = list(np.unique(unique_connections[j]))
@@ -750,7 +748,7 @@ class Grid(VolumetricData):
         # !!! Check if padding and threshold effect final result
         # get gradient using a padded grid to handle periodicity
         padding = 2
-        a, b, c = self.get_padded_grid_axes(padding)
+        _a, _b, _c = self.get_padded_grid_axes(padding)
         padded_array = np.pad(array, padding, mode="wrap")
         dx, dy, dz = np.gradient(padded_array)
 

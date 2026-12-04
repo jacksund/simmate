@@ -1,14 +1,6 @@
-# -*- coding: utf-8 -*-
-
-import logging
-import warnings
-from pathlib import Path
-
 from simmate.apps.rdkit.models import Molecule
-from simmate.config import settings
 from simmate.database.core import table_column
 from simmate.database.mixins import ThirdPartyData
-from simmate.utils import get_directory
 
 
 class ChemSpaceFreedomSpaceMolecule(ThirdPartyData, Molecule):
@@ -20,6 +12,7 @@ class ChemSpaceFreedomSpaceMolecule(ThirdPartyData, Molecule):
 
     class Meta:
         db_table = "chemspace__freedom_space__molecules"
+        verbose_name = "ChemSpace Freedom Space Molecule"
 
     # TODO: Freedom space is now 5bil molecules... The "Screening Compound Catalog"
 
@@ -30,6 +23,17 @@ class ChemSpaceFreedomSpaceMolecule(ThirdPartyData, Molecule):
     """
     The id used to represent the molecule (ex: "a1_101109_29635")
     """
+    substance = table_column.ForeignKey(
+        "inventory_management.Substance",
+        on_delete=table_column.SET_NULL,
+        related_name="chemspace_entries",
+        blank=True,
+        null=True,
+    )
+    """
+    The registered substance that this entry corresponds to, if any.
+    """
+
     # BUG: this is catalog number, but we really want ChemSpaceID
 
     @property

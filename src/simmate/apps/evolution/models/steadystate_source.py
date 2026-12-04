@@ -1,7 +1,3 @@
-# -*- coding: utf-8 -*-
-
-import logging
-
 from rich import print
 
 import simmate.toolkit.creators as creation_module
@@ -10,12 +6,14 @@ import simmate.toolkit.transformations.from_ase as ase_transform_module
 from simmate.compute import WorkItem
 from simmate.database.core import DatabaseTable, table_column
 from simmate.toolkit import Composition
+from simmate.utils import logger
 
 
 class SteadystateSource(DatabaseTable):
     class Meta:
         app_label = "workflow_explorer"
         db_table = "workflows_steadystatesource"
+        verbose_name = "Steady-State Source"
 
     name = table_column.CharField(max_length=50)
     kwargs = table_column.JSONField(default=dict)
@@ -42,22 +40,22 @@ class SteadystateSource(DatabaseTable):
         """
 
         # Before updating our run ids, we first want to see if any of them
-        # failed (or "E" for ERRORED) -- so that we can warn the use to
+        # failed (or were cancelled) -- so that we can warn the use to
         # check their logs.
         failed_ids = WorkItem.objects.filter(
             id__in=self.workitem_ids,
-            status__in=["E", "C"],
+            status__in=["Failed", "Cancelled"],
         ).values_list("id", flat=True)
 
         if failed_ids:
-            logging.warning(
+            logger.warning(
                 f"The following WorkItem IDs failed or were cancelled: {list(failed_ids)}."
             )
 
             print("\n------------------------------------------------------------\n")
             print("Make sure you check your worker logs for more info.\n")
             print("You can preview ALL failed jobs in the command line:")
-            print("simmate compute error-summary\n")
+            print("simmate compute workitems errors\n")
             print("Or view a specific error (w. full trackback) in python:")
             print("from simmate.compute import WorkItem")
             print(f"item = WorkItem.objects.get(id={failed_ids[0]})")
@@ -109,7 +107,7 @@ class SteadystateSource(DatabaseTable):
         # within an async context).
         still_running_ids = WorkItem.objects.filter(
             id__in=workitem_ids,
-            status__in=["P", "R"],
+            status__in=["Pending", "Running"],
         ).values_list("id", flat=True)
         return list(still_running_ids)
 
@@ -150,6 +148,6 @@ class SteadystateSource(DatabaseTable):
         try:
             creator_class = getattr(creation_module, self.name)
             creator = creator_class(composition, **self.kwargs)
-        except:
+        except Exception:
             raise Exception(f"Creator class {self.name} could not be found.")
         return creator
