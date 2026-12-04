@@ -1,7 +1,4 @@
-# -*- coding: utf-8 -*-
-
 import datetime
-import logging
 import os
 import subprocess
 import time
@@ -11,6 +8,7 @@ import numpy
 from pymatgen.io.vasp.outputs import Outcar
 
 from simmate.apps.vasp.error_handlers import Unconverged
+from simmate.utils import logger
 from simmate.workflows import ErrorHandler
 
 
@@ -55,7 +53,7 @@ class Walltime(ErrorHandler):
             This is important because this error handler is only called
             periodically (e.g. once every 5 min). Therefore, if less than this
             buffer time remains, the error might not be caught because there
-            won't be another check. When setting this, the S3Task's
+            won't be another check. When setting this, the ShellWorkflow's
             monitor_freq, polling_timestep, and time it takes to run all the
             other error handlers.
 
@@ -90,7 +88,7 @@ class Walltime(ErrorHandler):
             # make sure the calculation didn't "finish at the buzzer"
             is_finished = self._check_if_finished(directory)
             if is_finished:
-                logging.info(
+                logger.info(
                     "BUZZER BEATER!!! This job finished right when it was "
                     "about to hit the walltime!"
                 )
@@ -143,9 +141,7 @@ class Walltime(ErrorHandler):
             # handlers updating them)
             filename = directory / "simmate_metadata_01.yaml"
             if not filename.exists():
-                logging.warning(
-                    "Unable to detect the time remaining. Ignoring Timeout."
-                )
+                logger.warning("Unable to detect the time remaining. Ignoring Timeout.")
                 return
                 # !!! What if I looked at the creation time of the current directory?
 
@@ -162,11 +158,12 @@ class Walltime(ErrorHandler):
                 shell=True,
                 capture_output=True,
                 text=True,
+                check=False,
             ).stdout.strip()
             # parse the output into a time
             if output == "INVALID":
-                logging.warning(
-                    "SLURM node improperly configured. " "Cannot detect TimeLeft"
+                logger.warning(
+                    "SLURM node improperly configured. Cannot detect TimeLeft"
                 )
                 return
             elif output == "UNLIMITED":
@@ -177,8 +174,8 @@ class Walltime(ErrorHandler):
                 # Converts a string like "199-21:58:12" to ['199', '21', '58', '12']
                 try:
                     output = [int(i) for i in output.replace("-", ":").split(":")]
-                except:
-                    logging.warning(
+                except Exception:
+                    logger.warning(
                         "Failed to parse SLURM output. Please report this to the"
                         f"Simmate team. Output was {output}"
                     )

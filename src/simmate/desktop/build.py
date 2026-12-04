@@ -1,13 +1,30 @@
-# -*- coding: utf-8 -*-
-
 """
 Packages a desktop app into a single-file executable with PyInstaller.
 """
 
-import logging
 import os
+import platform
 import tempfile
 from pathlib import Path
+
+from simmate.utils import logger
+
+
+def get_release_filename(version: str, name: str = "simmate-desktop") -> str:
+    """
+    The file name of a build for this OS, as `simmate desktop upload` saves it
+    under `desktop/` on the CDN (e.g. "simmate-desktop-0.19.0-windows.exe").
+
+    Args:
+        version: The Simmate version of the build.
+        name: Name of the executable.
+    """
+    os_label = {"Windows": "windows", "Darwin": "macos", "Linux": "linux"}[
+        platform.system()
+    ]
+    # PyInstaller only adds an extension on Windows
+    suffix = ".exe" if platform.system() == "Windows" else ""
+    return f"{name}-{version}-{os_label}{suffix}"
 
 
 def build_executable(
@@ -57,16 +74,18 @@ def build_executable(
             # PyOpenGL selects its platform backend at runtime, which
             # PyInstaller can't detect on its own
             "--collect-submodules=OpenGL.platform",
+            # polars imports xlsxwriter (for Excel exports) only when it's used
+            "--hidden-import=xlsxwriter",
             # simmate/__init__.py reads its version from package metadata
             "--copy-metadata=simmate",
             "--console" if console else "--windowed",
             *icon_args,
             *(extra_args or []),
         ]
-        logging.info(f"Running PyInstaller with: {' '.join(args)}")
+        logger.info(f"Running PyInstaller with: {' '.join(args)}")
         PyInstaller.__main__.run(args)
 
-    logging.info(f"Done! Your executable is in: {output_dir}")
+    logger.info(f"Done! Your executable is in: {output_dir}")
 
 
 def _bundle_dir(file: Path) -> str:

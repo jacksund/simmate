@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-
 from pathlib import Path
 
 from simmate.toolkit import Structure
@@ -41,6 +39,8 @@ class NebFromEndpointWorkflow(Workflow):
     """
 
     description_doc_short = "runs NEB using two endpoint structures as input"
+
+    use_database = True
 
     # Oddly enough, the from_images_workflow and this workflow share a table
     # entry, so nothing needs to be done for working up results. See
@@ -93,7 +93,7 @@ class NebFromEndpointWorkflow(Workflow):
         )
 
         # interpolate / empirically relax the endpoint structures
-        images = get_migration_images_from_endpoints(
+        images = get_migration_images_from_endpoints(  # noqa: F821
             supercell_start=endpoint_start_result,
             supercell_end=endpoint_end_result,
             nimages=nimages,

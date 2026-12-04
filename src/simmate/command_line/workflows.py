@@ -1,6 +1,3 @@
-# -*- coding: utf-8 -*-
-
-import logging
 from pathlib import Path
 
 import typer
@@ -8,6 +5,7 @@ from rich import print
 from typer import Context
 
 from simmate.command_line.utilities import AlphabeticalGroup
+from simmate.utils import logger
 
 workflows_app = typer.Typer(rich_markup_mode="markdown", cls=AlphabeticalGroup)
 
@@ -17,7 +15,6 @@ def workflows():
     """
     Commands for exploring, configuring, and executing Simmate workflows.
     """
-    pass
 
 
 def list_options(options: list) -> int:
@@ -105,7 +102,7 @@ def parse_parameters(context: Context) -> dict:
             for i in range(0, len(context.args), 2)
         }
 
-    except:
+    except Exception:
         raise typer.BadParameter(
             "This workflow command appears to be improperly formatted. \n"
             "When giving workflow parameters, make sure you provide both the \n"
@@ -120,7 +117,7 @@ def explore(
     include_subflows: bool = typer.Option(
         False,
         help="Whether to include sub-workflows (internal steps) in the exploration list.",
-    )
+    ),
 ):
     """
     Interactively explore available workflows, their descriptions, and parameters.
@@ -201,7 +198,7 @@ def list_all(
     include_subflows: bool = typer.Option(
         False,
         help="Whether to include sub-workflows (internal steps) in the list.",
-    )
+    ),
 ):
     """
     Lists all registered Simmate workflows.
@@ -221,7 +218,7 @@ def show_config(
     workflow_name: str = typer.Argument(
         ...,
         help="The full name of the workflow (e.g., 'relaxation.vasp.staged').",
-    )
+    ),
 ):
     """
     Displays the configuration settings for a specific workflow.
@@ -254,7 +251,7 @@ def setup_only(
     Generates input files for a workflow without executing the simulation.
 
     This is useful for reviewing or manually modifying input files before
-    running a job. Supported primarily by `S3Workflow` types (e.g., VASP,
+    running a job. Supported primarily by `ShellWorkflow` types (e.g., VASP,
     Quantum Espresso).
     """
 
@@ -275,22 +272,22 @@ def setup_only(
     # ensure a path obj and that directory is created
     kwargs_cleaned["directory"] = get_directory(directory)
 
-    logging.info("Writing inputs")
+    logger.info("Writing inputs")
 
     # Not all workflows have a single input because some are NestWorkflows,
     # meaning they are made of multiple smaller workflows.
-    from simmate.workflows.common import S3Workflow
+    from simmate.workflows.common import ShellWorkflow
 
-    if issubclass(workflow, S3Workflow):
+    if issubclass(workflow, ShellWorkflow):
         workflow.setup(**kwargs_cleaned)
     else:
         raise typer.BadParameter(
-            "This is not a S3-based workflow. It is likely a NestedWorkflow, "
+            "This is not a shell workflow. It is likely a NestedWorkflow, "
             "meaning it is made up of multiple smaller workflows. We have not "
             "added a setup-only feature for these yet. "
         )
 
-    logging.info(f"Done! Your input files are located in {directory}")
+    logger.info(f"Done! Your input files are located in {directory}")
 
 
 @workflows_app.command(
@@ -326,7 +323,7 @@ def run(
     filename: Path = typer.Argument(
         ...,
         help="The YAML or TOML file containing workflow parameters.",
-    )
+    ),
 ):
     """
     Executes a workflow locally using parameters loaded from a configuration file.
@@ -342,7 +339,7 @@ def run_cloud(
     filename: Path = typer.Argument(
         ...,
         help="The YAML or TOML file containing workflow parameters.",
-    )
+    ),
 ):
     """
     Submits a workflow for remote execution on a cluster or cloud resource.
@@ -365,7 +362,7 @@ def archive_old_runs(
     ),
 ):
     """
-    Compresses old simulation folders (matching `simmate-task-*`) into ZIP archives.
+    Compresses old workflow run folders (named by their run_id) into ZIP archives.
 
     This helps keep your project directory clean while preserving data from
     older runs.

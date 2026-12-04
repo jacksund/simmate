@@ -1,0 +1,236 @@
+# Example job(s) [with and without subprocess.Popen]
+# Example handler(s)
+
+# Test...
+# setup a working directory when given None, tempdir, and string of dir
+# non-zero exit code raises error
+# output compression (assert location and content)
+# log output (assert naming, content, and location)
+# return corrections (on and off)
+# a simple SupervisedJobTask run (without handlers, with, and with monitors)
+# run with and without handlers
+# run with and without monitors
+# terminate with a monitor
+# terminate with a special-case monitor
+# catch error with a non-monitor
+# test max_errors limit
+
+import sys
+from sys import platform
+
+import pytest
+
+from simmate.workflows import ErrorHandler
+from simmate.workflows.common.shell import (
+    CommandNotFoundError,
+    MaxCorrectionsError,
+    NonZeroExitError,
+    ShellWorkflow,
+)
+
+# ----------------------------------------------------------------------------
+
+# make some a simple ErrorHandlers for us to test with
+
+
+class AlwaysPassesHandler(ErrorHandler):
+    def check(self, directory):
+        return False
+
+    def correct(self, directory):
+        # this should never be entered since check() never returns an error
+        raise Exception
+
+
+class AlwaysFailsHandler(ErrorHandler):
+    def check(self, directory):
+        return True
+
+    def correct(self, directory):
+        return "ExampleCorrection"
+
+
+class AlwaysPassesMonitor(AlwaysPassesHandler):
+    is_monitor = True
+
+
+class AlwaysFailsMonitor(AlwaysFailsHandler):
+    is_monitor = True
+
+
+class AlwaysPassesSpecialMonitor(AlwaysPassesMonitor):
+    has_custom_termination = True
+
+    def terminate_job(self, directory, **kwargs):
+        return True
+
+
+class AlwaysFailsSpecialMonitorRetry(AlwaysFailsMonitor):
+    has_custom_termination = True
+
+    def terminate_job(self, directory, **kwargs):
+        return True
+
+
+class AlwaysFailsSpecialMonitorNoRetry(AlwaysFailsMonitor):
+    has_custom_termination = True
+
+    def terminate_job(self, directory, **kwargs):
+        return False
+
+
+# ----------------------------------------------------------------------------
+
+
+# @pytest.mark.prefect_db
+def test_shell_workflow_methods(tmp_path):
+    class Customized__Testing__DummyWorkflow(ShellWorkflow):
+        command = "echo dummy"
+
+    # for shorthand reference below
+    workflow = Customized__Testing__DummyWorkflow
+
+    assert isinstance(workflow.get_config(), dict)
+
+    workflow.show_config()  # a print statment w. nothing else to check
+
+    # Test basic run
+    result = workflow.run(directory=tmp_path)
+    assert result == {"corrections": []}
+
+
+def test_shell_workflow_1(tmp_path):
+    # run a basic task w.o. any handlers or monitoring
+
+    class Customized__Testing__DummyWorkflow(ShellWorkflow):
+        command = "echo dummy"
+        monitor = False
+
+    output = Customized__Testing__DummyWorkflow.run_config(directory=tmp_path)
+
+    assert output == {"corrections": []}
+
+
+def test_shell_workflow_2(tmp_path):
+    # Make a task with error handlers, monitoring, and specific directory
+
+    class Customized__Testing__DummyWorkflow(ShellWorkflow):
+        command = "echo dummy"
+        polling_timestep = 0
+        monitor_freq = 2
+        error_handlers = [
+            AlwaysPassesHandler(),
+            AlwaysPassesMonitor(),
+            AlwaysPassesSpecialMonitor(),
+        ]
+
+    # use the temporary directory
+    output = Customized__Testing__DummyWorkflow.run_config(directory=tmp_path)
+    assert output == {"corrections": []}
+
+
+def test_shell_workflow_3(tmp_path):
+    # test nonzero returncodes
+
+    class Customized__Testing__DummyWorkflow(ShellWorkflow):
+        command = "NonexistantCommand 404"
+        polling_timestep = 0
+        monitor_freq = 2
+        error_handlers = [AlwaysPassesHandler()]
+
+    pytest.raises(
+        CommandNotFoundError,
+        Customized__Testing__DummyWorkflow.run_config,
+        directory=tmp_path,
+    )
+
+    class Customized__Testing__DummyWorkflow(ShellWorkflow):
+        command = "cd xyz123"  # will fail with "directory does not exist"
+        polling_timestep = 0
+        monitor_freq = 2
+        error_handlers = [AlwaysPassesHandler()]
+
+    pytest.raises(
+        NonZeroExitError,
+        Customized__Testing__DummyWorkflow.run_config,
+        directory=tmp_path,
+    )
+
+
+def test_shell_workflow_4(tmp_path):
+    # testing handler-triggered failures
+
+    class Customized__Testing__DummyWorkflow(ShellWorkflow):
+        command = "echo dummy"
+        polling_timestep = 0
+        monitor_freq = 2
+        error_handlers = [AlwaysFailsHandler()]
+
+    pytest.raises(
+        MaxCorrectionsError,
+        Customized__Testing__DummyWorkflow.run_config,
+        directory=tmp_path,
+    )
+
+
+def test_shell_workflow_5(tmp_path):
+    # monitor failure
+
+    class Customized__Testing__DummyWorkflow(ShellWorkflow):
+        command = "echo dummy"
+        polling_timestep = 0
+        monitor_freq = 2
+        error_handlers = [AlwaysFailsMonitor()]
+
+    pytest.raises(
+        MaxCorrectionsError,
+        Customized__Testing__DummyWorkflow.run_config,
+        directory=tmp_path,
+    )
+
+
+def test_shell_workflow_6(tmp_path):
+    # special-monitor failure (non-terminating monitor)
+
+    class Customized__Testing__DummyWorkflow(ShellWorkflow):
+        command = "echo dummy"
+        polling_timestep = 0
+        monitor_freq = 2
+        error_handlers = [AlwaysFailsSpecialMonitorRetry()]
+
+    pytest.raises(
+        MaxCorrectionsError,
+        Customized__Testing__DummyWorkflow.run_config,
+        directory=tmp_path,
+    )
+
+
+def test_shell_workflow_7(tmp_path):
+    # check that monitor exits cleanly when retries are not allowed and no
+    # workup method raises an error
+
+    # BUG: This test is unstable in MacOS CI, so we skip it for now
+    if platform == "darwin":
+        return
+
+    class Customized__Testing__DummyWorkflow(ShellWorkflow):
+        # the command must outlive the first monitor check, otherwise the
+        # non-monitor pass catches the error first and triggers a retry
+        command = f'"{sys.executable}" -c "import time; time.sleep(0.5)"'
+        polling_timestep = 0
+        monitor_freq = 2
+        error_handlers = [AlwaysFailsSpecialMonitorNoRetry()]
+
+    result = Customized__Testing__DummyWorkflow.run_config(directory=tmp_path)
+    assert len(result["corrections"]) == 1
+
+
+def test_shell_workflow_8(tmp_path):
+    # make sure an error is raised when a file is missing
+
+    class Customized__Testing__DummyWorkflow(ShellWorkflow):
+        command = "echo dummy"
+        required_files = ["FILE_THAT_DOESNT_EXIST"]
+
+    with pytest.raises(Exception, match="some are missing"):
+        Customized__Testing__DummyWorkflow.run_config(directory=tmp_path)

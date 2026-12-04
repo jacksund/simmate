@@ -3,7 +3,7 @@
         <div class="col-xl-12">
             <div class="row py-2">
                 <div>
-                    <table class="table table-centered table-striped mb-0 border">
+                    <table class="table table-simmate mb-0">
                         <tbody>
                             <tr>
                                 <td>Project Name</td>
@@ -22,6 +22,26 @@
                                         <p class="p-1 bg-warning text-dark text-center fw-bold rounded col-12 display-6">Requires Update</p>
                                     {% elif table_entry.status == "Inactive" %}
                                         <p class="p-1 bg-danger text-light text-center fw-bold rounded col-12 display-6">Inactive</p>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                            <tr>
+                                <td>Parent Projects</td>
+                                <td>
+                                    {% if table_entry.parent_project_id %}
+                                        <ol class="breadcrumb m-0">
+                                            {% for project in project_path %}
+                                                <li class="breadcrumb-item {% if forloop.last %}active{% endif %}">
+                                                    {% if forloop.last %}
+                                                        {{ project.name }}
+                                                    {% else %}
+                                                        <a href="{% url 'data_explorer:table-entry' 'Project' project.id %}">{{ project.name }}</a>
+                                                    {% endif %}
+                                                </li>
+                                            {% endfor %}
+                                        </ol>
+                                    {% else %}
+                                        -- (top-level project)
                                     {% endif %}
                                 </td>
                             </tr>
@@ -64,12 +84,5 @@
                 </div>
             </div>
         </div>
-    </div>
-    <div class="text-center py-2">
-        <a class="btn btn-warning btn-sm"
-           type="button"
-           href="{% url 'data_explorer:table-entry-update' table_entry.table_name table_entry.id %}">
-            <i class="bi bi-pencil py-1"></i>&nbsp;&nbsp;Update
-        </a>
     </div>
 </div>

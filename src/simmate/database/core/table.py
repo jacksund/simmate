@@ -1,8 +1,7 @@
-# -*- coding: utf-8 -*-
-
 import inspect
 import textwrap
 import urllib
+from contextlib import suppress
 from functools import cache
 from pathlib import Path
 
@@ -122,6 +121,77 @@ class DatabaseTable(models.Model, ArchiveMixin):
         return cls.__name__
 
     @classproperty
+    def table_label(cls) -> str:
+        """
+        Returns a human-readable name for this table, e.g. "Work Item" for
+        `WorkItem`. Set `Meta.verbose_name` (in Title Case) to override this.
+        It is shown exactly as written, so acronyms survive (e.g. "COD Structure").
+        """
+        if "verbose_name" in cls._meta.original_attrs:
+            return cls._meta.verbose_name
+        # Django's default is the lowercased class name (e.g. "work item")
+        return cls._meta.verbose_name.title()
+
+    id_prefix: str = None
+    """
+    A static prefix for the human-readable `display_id` of tables with integer
+    IDs (e.g. "L" gives "L-123"). Leave as None to show the plain `id`.
+    Avoid prefixes of 3-4 consonants, which look like substance or mixture
+    IDs. Single letters are reserved for the inventory management app, so
+    other apps should use longer prefixes. Tables that need a per-row prefix
+    can override this with a column of the same name (e.g. `Mixture`).
+    """
+
+    @property
+    def display_id(self) -> str:
+        """
+        The human-readable ID to show in user interfaces and exports (e.g.
+        "L-123"). This is just the `id` if the table has no `id_prefix`.
+        """
+        return f"{self.id_prefix}-{self.id}" if self.id_prefix else str(self.id)
+
+    @classmethod
+    def get_by_display_id(cls, display_id: str):
+        """
+        Loads a row using its `display_id` (e.g. "L-123"). Only for tables
+        with integer IDs.
+
+        Raises:
+            DoesNotExist: if the ID is malformed, if no row has that number,
+                or if the prefix does not match the row's `id_prefix`.
+        """
+        row = cls.get_by_display_ids([display_id]).get(display_id)
+        if not row:
+            raise cls.DoesNotExist(
+                f"No {cls.table_label} found with ID: '{display_id}'"
+            )
+        return row
+
+    @classmethod
+    def get_by_display_ids(cls, display_ids: list[str]) -> dict[str, "DatabaseTable"]:
+        """
+        Loads many rows using their `display_id`s (e.g. ["L-123", "L-456"])
+        in a single query. This is the bulk version of `get_by_display_id`.
+
+        Returns:
+            A dictionary that maps each given display ID (as written) to its
+            row. IDs that are malformed, not found, or have a prefix that does
+            not match the row's `id_prefix` are left out.
+        """
+        numbers = {}  # display ID as written --> (prefix, integer id)
+        for display_id in display_ids:
+            prefix, _, number = display_id.strip().upper().rpartition("-")
+            if number.isdigit():
+                numbers[display_id] = (prefix, int(number))
+
+        rows = cls.objects.in_bulk({number for _, number in numbers.values()})
+        return {
+            display_id: rows[number]
+            for display_id, (prefix, number) in numbers.items()
+            if number in rows and (rows[number].id_prefix or "") == prefix
+        }
+
+    @classproperty
     def columns(cls):
         return cls._meta.get_fields()
 
@@ -170,7 +240,6 @@ class DatabaseTable(models.Model, ArchiveMixin):
         """
         column_names = []
         for column in cls._meta.get_fields(include_parents):
-
             name = column.name
 
             # there is some redundant code here, but organizing in this way
@@ -299,7 +368,7 @@ class DatabaseTable(models.Model, ArchiveMixin):
             f"\t- Website UI Location: {docs['table_info']['website_url']}\n\n"
         )
 
-        final_str += "## Table Description\n\n" f"{docs['table_description']}\n\n"
+        final_str += f"## Table Description\n\n{docs['table_description']}\n\n"
 
         final_str += "## Column Descriptions\n\n"
         for col_name, col_descr in docs["column_descriptions"].items():
@@ -397,7 +466,7 @@ class DatabaseTable(models.Model, ArchiveMixin):
         all_data["_TABLE_ID_"] = self.id
 
         # EXPERIMNETAL: adding workflow URL
-        try:
+        with suppress(Exception):
             from simmate.workflows.utils import get_workflow
 
             from .calculation import Calculation
@@ -412,8 +481,6 @@ class DatabaseTable(models.Model, ArchiveMixin):
                 # OPTIMIZE: what if I switch database results to be queried
                 # in the Data tab rather than for each workflow:
                 # all_data["_WEBSITE_URL_"] = self.url
-        except:
-            pass
 
         summary_filename = directory / "simmate_summary.yaml"
         with summary_filename.open("w") as file:
@@ -473,7 +540,7 @@ class DatabaseTable(models.Model, ArchiveMixin):
             table_name = source["database_table"]
             table_id = source["database_id"]
 
-            if table_name not in query_info.keys():
+            if table_name not in query_info:
                 query_info[table_name] = []
 
             query_info[table_name].append(table_id)
@@ -490,7 +557,7 @@ class DatabaseTable(models.Model, ArchiveMixin):
         all_data_ordered = [
             all_data_dict[id]
             for id in table_ids
-            if id in all_data_dict.keys()  # BUG: should I warn if the id isn't found?
+            if id in all_data_dict  # BUG: should I warn if the id isn't found?
         ]
 
         return all_data_ordered
@@ -706,9 +773,7 @@ class DatabaseTable(models.Model, ArchiveMixin):
             # Now inputs is current of list of keys that we need. Next, we go
             # through our kwargs and see if we have any of these keys, and if so,
             # grab them.
-            matching_inputs = {
-                key: kwargs[key] for key in inputs if key in kwargs.keys()
-            }
+            matching_inputs = {key: kwargs[key] for key in inputs if key in kwargs}
 
             # We now pass these inputs to the _from_toolkit. If we're missing
             # a required input, this will raise an error here. We only
@@ -783,7 +848,7 @@ class DatabaseTable(models.Model, ArchiveMixin):
     # We still allow users to set "None" disable this feature.
 
     @classproperty
-    @cache
+    @cache  # noqa: B019
     def filter_methods(cls) -> list[str]:
         """
         All filtering methods that can be used to narrow a queryset
@@ -801,7 +866,7 @@ class DatabaseTable(models.Model, ArchiveMixin):
         ]  # dir() looks to be faster than inspect.getmembers
 
     @classproperty
-    @cache
+    @cache  # noqa: B019
     def filter_methods_extra_args(cls) -> list[str]:
         """
         Any unique parameters that are used as kwargs in `filter_methods`
@@ -917,7 +982,6 @@ class DatabaseTable(models.Model, ArchiveMixin):
 
         queryset = cls.objects if not use_web_queryset else cls.get_web_queryset()
         for filter_name, filter_value in filters.items():
-
             # to prevent crazy joins, we can limit the number of double-underscores
             # (which indicate a join or field lookup) in a filter.
             # Example: `user__first_name__isnull` has 2 double-underscores.

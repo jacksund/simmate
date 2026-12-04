@@ -1,0 +1,6 @@
+{# The key for the "*" on the labels of required inputs (see `label.html`), which are only marked in create and update forms #}
+{% if component.component_type == "create" or component.component_type == "update" %}
+    <p class="text-end small text-muted mt-2 mb-0">
+        <span class="text-danger">*</span> required
+    </p>
+{% endif %}

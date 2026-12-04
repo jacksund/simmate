@@ -1,18 +1,31 @@
-# -*- coding: utf-8 -*-
-
 """
 This defines commands for managing your Simmate configuration settings. All commands are
 accessible through the "simmate config" command.
 """
 
-import logging
+import importlib
 from pathlib import Path
 
 import typer
 
 from simmate.command_line.utilities import AlphabeticalGroup
+from simmate.utils import get_app_submodule, logger
 
 config_app = typer.Typer(rich_markup_mode="markdown", cls=AlphabeticalGroup)
+
+
+def _get_app_configs() -> dict[str, str]:
+    """
+    Maps each built-in app's short name to its config path
+    (e.g. `{"chembl": "simmate.apps.configs.ChemblConfig", ...}`).
+    """
+    from simmate.apps import configs
+
+    return {
+        config.name.split(".")[-1]: f"simmate.apps.configs.{config.__name__}"
+        for config in vars(configs).values()
+        if isinstance(config, type) and config.__module__ == configs.__name__
+    }
 
 
 @config_app.callback(no_args_is_help=True)
@@ -21,7 +34,6 @@ def config():
     Commands for managing Simmate settings, including viewing, updating, and testing
     app configurations.
     """
-    pass
 
 
 @config_app.command()
@@ -29,7 +41,7 @@ def write(
     filename: Path = typer.Option(
         None,
         help="The filename (including path) to write settings to. Defaults to `simmate_settings.yaml` in the current directory.",
-    )
+    ),
 ):
     """
     Writes the final Simmate configuration (including defaults) to a YAML file.
@@ -45,7 +57,7 @@ def show(
     user_only: bool = typer.Option(
         False,
         help="Only display settings that have been explicitly modified by the user. If false, all settings including defaults are shown.",
-    )
+    ),
 ):
     """
     Displays the final Simmate settings in an easy-to-read YAML format.
@@ -72,123 +84,29 @@ def add(
 
     from simmate.config import settings
 
-    if app_name == "aflow":
-        settings.add_apps_and_update(
-            [
-                "simmate.apps.configs.AflowConfig",
-            ]
-        )
-    elif app_name == "bader":
-        settings.add_apps_and_update(
-            [
-                "simmate.apps.configs.BaderConfig",
-            ]
-        )
-    elif app_name == "baderkit":
-        settings.add_apps_and_update(
-            [
-                "simmate.apps.configs.BaderkitConfig",
-            ]
-        )
-    elif app_name == "clease":
-        settings.add_apps_and_update(
-            [
-                "simmate.apps.configs.CleaseConfig",
-            ]
-        )
-    elif app_name == "cod":
-        settings.add_apps_and_update(
-            [
-                "simmate.apps.configs.CodConfig",
-            ]
-        )
-    elif app_name == "deepmd":
-        settings.add_apps_and_update(
-            [
-                "simmate.apps.configs.DeepmdConfig",
-            ]
-        )
-    elif app_name == "dev_tools":
-        settings.add_apps_and_update(
-            [
-                "simmate.apps.configs.DevToolsConfig",
-            ]
-        )
-    elif app_name == "evolution":
-        settings.add_apps_and_update(
-            [
-                "simmate.apps.configs.VaspConfig",  # TODO: deprec app dependency
-                "simmate.apps.configs.EvolutionConfig",
-            ]
-        )
-    elif app_name == "jarvis":
-        settings.add_apps_and_update(
-            [
-                "simmate.apps.configs.JarvisConfig",
-            ]
-        )
-    elif app_name == "materials_project":
-        settings.add_apps_and_update(
-            [
-                "simmate.apps.configs.VaspConfig",
-                "simmate.apps.configs.BaderConfig",
-                "simmate.apps.configs.MaterialsProjectConfig",
-            ]
-        )
-    elif app_name == "oqmd":
-        settings.add_apps_and_update(
-            [
-                "simmate.apps.configs.OqmdConfig",
-            ]
-        )
-    elif app_name == "quantum_espresso":
-        settings.add_apps_and_update(
-            [
-                "simmate.apps.configs.QuantumEspressoConfig",
-            ]
-        )
-    elif app_name == "vasp":
-        settings.add_apps_and_update(
-            [
-                "simmate.apps.configs.VaspConfig",
-            ]
-        )
-    elif app_name == "warren_lab":
-        settings.add_apps_and_update(
-            [
-                "simmate.apps.configs.VaspConfig",
-                "simmate.apps.configs.BaderkitConfig",
-                "simmate.apps.configs.WarrenLabConfig",
-            ]
-        )
-    elif app_name in [
-        "rdkit",
-        "bcpc",
-        "cas_registry",
-        "chembl",
-        "chemspace",
-        "cod",
-        "emolecules",
-        "enamine",
-        "eppo_gd",
-        "pdb",
-    ]:
-        logging.critical(
-            "Molecular apps are not available yet! These will be available in the next simmate release (Summer 2025)"
+    if custom:
+        settings.add_apps_and_update([app_name])
+        return
+
+    app_configs = _get_app_configs()
+    if app_name not in app_configs:
+        # The user may have mistyped. We don't want to add a line to the
+        # settings file only for them to have to figure out how to delete it
+        logger.warning(
+            f"'{app_name}' is an unknown app. If you are using a custom app, "
+            "please add the tag '--custom'. If this message is unexpected, "
+            "check your command and app name for typos."
         )
         return
-    else:
-        if not custom:
-            # The user may have mistyped. We don't want to add a line to the
-            # settings file only for them to have to figure out how to delete it
-            logging.warning(
-                f"'{app_name}' is an unknown app. If you are using a custom app, "
-                "please add the tag '--custom'. If this message is unexpected, "
-                "check your command and app name for typos."
-            )
-        else:
-            # user is giving a custom app
-            settings.add_apps_and_update([app_name])
+
+    # some apps need others installed alongside them
+    app_dependencies = {
+        "evolution": ["vasp"],  # TODO: deprec app dependency
+        "materials_project": ["vasp", "bader"],
+        "warren_lab": ["vasp", "baderkit"],
+    }
+    app_names = [*app_dependencies.get(app_name, []), app_name]
+    settings.add_apps_and_update([app_configs[name] for name in app_names])
 
 
 @config_app.command()
@@ -197,7 +115,7 @@ def update(
         ...,
         metavar="CONFIG_UPDATE",
         help="The setting to update using dot-notation (e.g., 'database.backend=postgresql').",
-    )
+    ),
 ):
     """
     Updates one or more Simmate settings using dot-notation and writes them to
@@ -215,48 +133,25 @@ def test(
     app_name: str = typer.Argument(
         ...,
         help="The name of the app to test configuration for.",
-    )
+    ),
 ):
     """
     Validates the configuration of a specified app (e.g., checking for installed
     software like VASP).
     """
 
-    # OPTIMIZE: this code can be refactored and condensed. but it works for now
+    # apps opt into this command by adding a `config.py` with a `test_config` fxn
+    app_configs = _get_app_configs()
+    config_module = (
+        get_app_submodule(app_configs[app_name], "config")
+        if app_name in app_configs
+        else None
+    )
+    if not config_module:
+        logger.warning(f"Unknown app (or no tests exist): {app_name}")
+        raise typer.Exit(code=1)
 
-    if app_name == "bader":
-        from simmate.apps.bader.config import test_config
-
-        passed = test_config()
-
-    elif app_name == "baderkit":
-        from simmate.apps.baderkit.config import test_config
-
-        passed = test_config()
-
-    elif app_name == "materials_project":
-        from simmate.apps.materials_project.config import test_config
-
-        passed = test_config()
-
-    elif app_name == "quantum_espresso":
-        from simmate.apps.quantum_espresso.config import test_config
-
-        passed = test_config()
-
-    elif app_name == "vasp":
-        from simmate.apps.vasp.config import test_config
-
-        passed = test_config()
-
-    elif app_name == "warren_lab":
-        from simmate.apps.warren_lab.config import test_config
-
-        passed = test_config()
-
-    else:
-        logging.warning(f"Unknown app (or no tests exist): {app_name}")
-        passed = False
+    passed = importlib.import_module(config_module).test_config()
 
     if not passed:
         raise typer.Exit(code=1)

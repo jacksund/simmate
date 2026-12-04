@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-
 import logging
 import math
 import traceback
@@ -10,7 +8,6 @@ import pandas
 import plotly.express as plotly_express
 import plotly.graph_objects as plotly_go
 from django.utils.timezone import now
-from rich.progress import track
 
 from simmate.apps.evolution import selectors as selector_module
 from simmate.apps.evolution import stop_conditions as stop_conditions_module
@@ -21,7 +18,7 @@ from simmate.database.mixins import Calculation
 from simmate.toolkit import Composition, Structure
 from simmate.toolkit.validators import fingerprint as validator_module
 from simmate.toolkit.visualization.plotting import PlotlyFigure
-from simmate.utils import dispatch, get_directory
+from simmate.utils import dispatch, get_directory, logger
 
 
 class FixedCompositionSearch(Calculation):
@@ -93,7 +90,7 @@ class FixedCompositionSearch(Calculation):
         if stop_conditions is not None:
             # We require that the BasicStopConditions are part of our
             # stop_conditions. We add them here if they aren't
-            if "BasicStopConditions" not in stop_conditions.keys():
+            if "BasicStopConditions" not in stop_conditions:
                 stop_conditions["BasicStopConditions"] = dict(
                     max_structures=None,
                     min_structures_exact=None,
@@ -170,7 +167,7 @@ class FixedCompositionSearch(Calculation):
                 allow_multiples=False,
                 remove_matching=True,
             )
-            logging.info(
+            logger.info(
                 f"Generated {len(structures_known)} structures from third-party databases"
             )
             write_and_submit_structures(
@@ -185,7 +182,7 @@ class FixedCompositionSearch(Calculation):
                 composition,
                 allow_multiples=False,
             )
-            logging.info(
+            logger.info(
                 f"Generated {len(structures_sub)} structures from substitutions"
             )
             write_and_submit_structures(
@@ -201,7 +198,7 @@ class FixedCompositionSearch(Calculation):
                 max_sites=int(composition.num_atoms),
                 remove_matching=True,
             )
-            logging.info(
+            logger.info(
                 f"Generated {len(structures_prototype)} structures from prototypes"
             )
             write_and_submit_structures(
@@ -226,7 +223,7 @@ class FixedCompositionSearch(Calculation):
             if len(composition.elements) == 1 and source_name in [
                 "from_ase.AtomicPermutation"
             ]:
-                logging.warning(
+                logger.warning(
                     f"{source_name} is not possible with single-element structures."
                     " This is being removed from your steadystate_sources."
                 )
@@ -242,7 +239,7 @@ class FixedCompositionSearch(Calculation):
         # these to steady-state integers (and round to the nearest integer)
         sum_proportions = sum(steadystate_source_proportions)
         if not math.isclose(sum_proportions, 1, rel_tol=1e-6):
-            logging.warning(
+            logger.warning(
                 "fractions for steady-state sources do not add to 1. "
                 "We have scaled all sources to equal one to fix this."
             )
@@ -271,7 +268,7 @@ class FixedCompositionSearch(Calculation):
                 "RandomSymStructure",
                 "PyXtalStructure",
             ]
-            is_creator = True if source_name in known_creators else False
+            is_creator = source_name in known_creators
             known_transformations = [
                 "ExtremeSymmetry",
                 "from_ase.Heredity",
@@ -282,7 +279,7 @@ class FixedCompositionSearch(Calculation):
                 "from_ase.AtomicPermutation",
                 "from_ase.CoordinatePerturbation",
             ]
-            is_transformation = True if source_name in known_transformations else False
+            is_transformation = source_name in known_transformations
             if not is_creator and not is_transformation:
                 raise Exception("Unknown source being used.")
                 # BUG: I should really allow any subclass of Creator/Transformation
@@ -322,7 +319,7 @@ class FixedCompositionSearch(Calculation):
         # completed structures in the database. We want to wait until there's
         # a set amount before we start mutating the best. We check that here.
         if self.individuals_completed.count() < self.nfirst_generation:
-            logging.info(
+            logger.info(
                 "Search hasn't finished nfirst_generation yet "
                 f"({self.individuals_completed.count()}/{self.nfirst_generation} individuals). "
                 "Skipping transformations."
@@ -349,14 +346,13 @@ class FixedCompositionSearch(Calculation):
             )
 
             if nflows_to_submit > 0:
-                logging.info(
+                logger.info(
                     f"Submitting {nflows_to_submit} new individuals for "
                     f"'{source_db.name}'"
                 )
 
             # disable the logs while we submit
-            logger = logging.getLogger()
-            logger.disabled = True
+            logging.disable(logging.CRITICAL)
 
             for n in range(nflows_to_submit):
                 # submit the workflow for the new individual. Note, the structure
@@ -379,7 +375,7 @@ class FixedCompositionSearch(Calculation):
                 source_db.save()
 
             # reactivate logging
-            logger.disabled = False
+            logging.disable(logging.NOTSET)
 
     # -------------------------------------------------------------------------
     # Core methods that help grab key information about the search
@@ -500,7 +496,7 @@ class FixedCompositionSearch(Calculation):
         return best_history
 
     def write_output_summary(self, directory: Path):
-        logging.info(f"Writing search summary to {directory}")
+        logger.info(f"Writing search summary to {directory}")
 
         super().write_output_summary(directory=directory)
 
@@ -530,10 +526,10 @@ class FixedCompositionSearch(Calculation):
             self.write_staged_series_histogram_plot(directory=directory)
             self.write_staged_series_times_plot(directory=directory)
 
-            logging.info("Done writing summary.")
+            logger.info("Done writing summary.")
 
         except Exception:
-            logging.warning(
+            logger.warning(
                 "Failed to write the output summary. This issue will be silenced "
                 "to avoid stopping the search. But please report the following "
                 "error to our github: https://github.com/jacksund/simmate/issues/"
@@ -567,13 +563,13 @@ class FixedCompositionSearch(Calculation):
 
         validator_class = getattr(validator_module, self.validator_name)
 
-        logging.info("Generating fingerprints for past structures...")
+        logger.info("Generating fingerprints for past structures...")
         fingerprint_validator = validator_class(
             composition=Composition(self.composition),
             structure_pool=self.individuals_completed.order_by(self.fitness_field),
             **self.validator_kwargs,
         )
-        logging.info("Done generating fingerprints.")
+        logger.info("Done generating fingerprints.")
 
         # for now I only include final structures that have been calculated
         # OPTIMIZE: should we only do structures that were successfully calculated?
@@ -605,8 +601,8 @@ class FixedCompositionSearch(Calculation):
             try:
                 file.unlink()
             except OSError:
-                logging.warning("Unable to delete a CIF file: {file}")
-                logging.warning(
+                logger.warning("Unable to delete a CIF file: {file}")
+                logger.warning(
                     "Updating this directory involves deleting "
                     "and re-writing all CIF files each cycle. If you have a file "
                     "open while this step occurs, then you'll see this warning."
@@ -617,7 +613,7 @@ class FixedCompositionSearch(Calculation):
             rank_cleaned = str(rank).zfill(2)  # converts 1 to 01
             structure_filename = (
                 directory
-                / f"rank-{str(rank_cleaned)}__id-{structure.database_object.id}.cif"
+                / f"rank-{rank_cleaned!s}__id-{structure.database_object.id}.cif"
             )
             structure.to(filename=str(structure_filename), fmt="cif")
 
@@ -777,7 +773,7 @@ class Correctness(PlotlyFigure):
 
         # generating fingerprints is slow so we use dispatch to parallelize
 
-        logging.info("Submitting to dispatch (parallel_core)...")
+        logger.info("Submitting to dispatch (parallel_core)...")
         structures_to_featurize = [
             s.structure for _, s in structures_dataframe.iterrows()
         ]
@@ -788,7 +784,7 @@ class Correctness(PlotlyFigure):
             batch_size=100,
         )
         structures_dataframe["fingerprint"] = [numpy.array(f) for f in fingerprints]
-        logging.info("Done.")
+        logger.info("Done.")
 
         fingerprint_known = numpy.array(featurizer.featurize(structure_known))
 
@@ -807,7 +803,7 @@ class Correctness(PlotlyFigure):
             if distance < smallest_distance:
                 smallest_distance = distance
                 smallest_distance_id = s.id
-        logging.info(
+        logger.info(
             f"The most similar structure is id={smallest_distance_id} "
             f"with distance {smallest_distance:.3f}"
         )

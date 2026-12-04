@@ -1,15 +1,12 @@
-# -*- coding: utf-8 -*-
-
 """
 This defines commands for the Simmate website. All commands are accessible
 through the `simmate website` command.
 """
 
-import logging
-
 import typer
 
 from simmate.command_line.utilities import AlphabeticalGroup
+from simmate.utils import logger
 
 website_app = typer.Typer(rich_markup_mode="markdown", cls=AlphabeticalGroup)
 
@@ -19,7 +16,6 @@ def website():
     """
     Commands for running the Simmate Web UI.
     """
-    pass
 
 
 @website_app.command()
@@ -27,7 +23,7 @@ def start(
     port: int = typer.Option(
         8000,
         help="The port on which to run the local server. Default is 8000.",
-    )
+    ),
 ):
     """
     Starts a local development server for the Simmate Web UI.
@@ -44,7 +40,7 @@ def start(
     from simmate.config import settings
     from simmate.website.core.utils import download_ketcher
 
-    logging.info("Setting up local test server...")
+    logger.info("Setting up local test server...")
 
     # Ensure Ketcher is available locally to avoid CORS issues
     if not settings.website.get("chemdraw_js", False):
@@ -53,4 +49,15 @@ def start(
     subprocess.run(
         f"django-admin runserver {port} --settings=simmate.config.django.settings --insecure --noreload",
         shell=True,
+        check=False,
     )
+
+
+@website_app.command()
+def download_ketcher():
+    """
+    Downloads and extracts the Ketcher standalone zip to the static directory.
+    """
+    from simmate.website.core.utils import download_ketcher as _download_ketcher
+
+    _download_ketcher()

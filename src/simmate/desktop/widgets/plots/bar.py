@@ -5,7 +5,7 @@ import polars
 
 from simmate.desktop.widgets.plots.bars import AGGREGATES, STACKING, GroupedBars
 from simmate.desktop.widgets.plots.base import PlotPanel
-from simmate.desktop.widgets.plots.columns import CATEGORY, NUMBER
+from simmate.desktop.widgets.plots.columns import CATEGORY, NUMBER, DataColumns
 
 BAR_WIDTH = 0.8  # of each category's slot
 
@@ -22,7 +22,9 @@ class BarPanel(PlotPanel):
     description = "A bar per category, counting its compounds or averaging a column"
 
     def __init__(
-        self, df: polars.DataFrame, svg_of: Callable[[int], bytes] | None = None
+        self,
+        df: polars.DataFrame | DataColumns,
+        svg_of: Callable[[int], bytes] | None = None,
     ):
         super().__init__(df, svg_of)
         self.column_setting("category", "Category", (CATEGORY,), default="series")
@@ -99,7 +101,6 @@ class BarPanel(PlotPanel):
         label = "Count" if aggregate == "Count" else f"{aggregate} of {of}"
         if self.bars.percent:
             label = f"Percent ({label.lower()})"
-        self.height_label = label
         self.bars.setLabel("left", label)
         self.bars.set_selected(self.selected_rows)
         self._redraw()
@@ -128,9 +129,3 @@ class BarPanel(PlotPanel):
         rows = set(self.bars.rows_in_bin(bar))
         if self.value("bar_hover"):
             self.rows_hovered.emit(rows)
-        text = f"{self.value('category')} {self.labels[bar]}: {len(rows)} compound(s)"
-        if self.value("aggregate") != "Count" or self.bars.percent:
-            text += (
-                f", {self.height_label.lower()} {self.bars.passing_heights[bar]:.4g}"
-            )
-        self.status.emit(text)

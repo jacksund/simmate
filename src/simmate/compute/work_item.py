@@ -1,10 +1,10 @@
-# -*- coding: utf-8 -*-
-
 import time
 import uuid
+from datetime import timedelta
 
 import cloudpickle
 from django.db import transaction
+from django.utils import timezone
 
 from simmate.database.core import DatabaseTable, table_column
 
@@ -39,25 +39,43 @@ class WorkItem(DatabaseTable):
     for a specific type of task/workflow. (e.g. ["simmate", "custom"])
     """
 
-    # These states were originally based on the python queue module, but we
-    # updated them to match Prefect states that have more flexibility:
-    # https://docs.prefect.io/concepts/states/
-    class StatusOptions(table_column.TextChoices):
-        PENDING = "P"
-        RUNNING = "R"
-        CANCELLED = "C"
-        ERRORED = "E"
-        FINISHED = "F"
+    name = table_column.CharField(
+        max_length=200,
+        blank=True,
+        null=True,
+        db_index=True,
+    )
+    """
+    A label for the item, such as the full workflow name (e.g.
+    "relaxation.vasp.matproj") or the name of the submitted function. Used to
+    group items in the web UI.
+    """
 
-    # TODO -- I should consider indexing this column for speed because it's
-    # the most queried column by far.
+    active_statuses = ["Pending", "Running"]
+    status_options = [
+        "Pending",
+        "Running",
+        "Cancelled",
+        "Failed",
+        "Completed",
+        # for items whose worker was stopped or crashed mid-run
+        "Interrupted",
+    ]
+    # indexed because workers constantly poll for pending items
     status = table_column.CharField(
-        max_length=1,
-        choices=StatusOptions.choices,
-        default=StatusOptions.PENDING,
+        max_length=20,
+        default="Pending",
+        db_index=True,
     )
     """
     the status/state of the workitem
+    """
+
+    is_api_worker_safe = table_column.BooleanField(default=False)
+    """
+    Whether API workers (which have no database connection) are allowed to
+    pick up this item. Only these items are handed out through the REST API.
+    For workflows, this is set from `Workflow.is_api_worker_safe`.
     """
 
     # -------------------------------------------------------------------------
@@ -113,30 +131,45 @@ class WorkItem(DatabaseTable):
 
     # -------------------------------------------------------------------------
 
-    @staticmethod
-    def get_workflow_name(tags: list[str]) -> str:
+    @classmethod
+    def requeue_interrupted(cls, **filters) -> int:
         """
-        Recovers the full workflow name (e.g. "relaxation.vasp.matproj") from the
-        tags of a WorkItem. Workflows submitted via `run_cloud` include their full
-        name as a tag, except on SQLite where only "simmate" is used.
+        Resets Interrupted WorkItems back to Pending so that another worker
+        will pick them up. These items start over from scratch.
 
         Args:
-            tags: The tags of a WorkItem.
+            **filters: Extra filters to limit which items are requeued
+                (e.g. `worker_id=123`).
 
         Returns:
-            The full workflow name, or "Unlabeled" if it could not be determined.
+            The number of WorkItems requeued.
         """
-        for tag in tags or []:
-            if tag.count(".") == 2:
-                return tag
-        return "Unlabeled"
+        return cls.objects.filter(status="Interrupted", **filters).update(
+            status="Pending",
+            worker=None,
+            started_at=None,
+            result_binary=None,
+            updated_at=timezone.now(),
+        )
 
-    @property
-    def workflow_name(self) -> str:
+    @classmethod
+    def delete_inactive(cls, days: float = 30) -> int:
         """
-        The full workflow name of this item (see `get_workflow_name`).
+        Deletes finished WorkItems (Completed, Failed, Cancelled, or
+        Interrupted) that haven't been updated in the given number of days.
+
+        Args:
+            days: Only delete items last updated more than this many days ago.
+
+        Returns:
+            The number of WorkItems deleted.
         """
-        return self.get_workflow_name(self.tags)
+        ndeleted, _ = (
+            cls.objects.exclude(status__in=cls.active_statuses)
+            .filter(updated_at__lt=timezone.now() - timedelta(days=days))
+            .delete()
+        )
+        return ndeleted
 
     # -------------------------------------------------------------------------
     # The methods below turn this into a future-like object
@@ -161,7 +194,7 @@ class WorkItem(DatabaseTable):
             workitem = WorkItem.objects.select_for_update().get(pk=self.pk)
 
             # check if the status is *not* PENDING
-            if workitem.status != "P":
+            if workitem.status != "Pending":
                 # if so, the job is already running or finished, in which case
                 # we can't cancel it.
                 return False
@@ -169,7 +202,7 @@ class WorkItem(DatabaseTable):
             else:
                 # If it is still pending, we can go ahead and cancel it.
                 # This does not delete the task from the queue database though
-                workitem.status = "C"
+                workitem.status = "Cancelled"
                 workitem.save()
                 return True
 
@@ -181,10 +214,7 @@ class WorkItem(DatabaseTable):
         workitem = WorkItem.objects.only("status").get(pk=self.pk)
 
         # check the status and indicate whether it is CANCELED or not
-        if workitem.status == "P":
-            return True
-        else:
-            return False
+        return workitem.status == "Pending"
 
     def is_cancelled(self) -> bool:
         """
@@ -194,10 +224,7 @@ class WorkItem(DatabaseTable):
         workitem = WorkItem.objects.only("status").get(pk=self.pk)
 
         # check the status and indicate whether it is CANCELED or not
-        if workitem.status == "C":
-            return True
-        else:
-            return False
+        return workitem.status == "Cancelled"
 
     def is_running(self) -> bool:
         """
@@ -207,10 +234,7 @@ class WorkItem(DatabaseTable):
         workitem = WorkItem.objects.only("status").get(pk=self.pk)
 
         # check the status and indicate whether it is RUNNING or not
-        if workitem.status == "R":
-            return True
-        else:
-            return False
+        return workitem.status == "Running"
 
     def is_done(self) -> bool:
         """
@@ -219,11 +243,8 @@ class WorkItem(DatabaseTable):
         # I don't use a lock to check the status here
         workitem = WorkItem.objects.only("status").get(pk=self.pk)
 
-        # check the status and indicate whether it is FINISHED or CANCELED
-        if workitem.status == "F" or workitem.status == "C":
-            return True
-        else:
-            return False
+        # check the status and indicate whether it is COMPLETED or CANCELLED
+        return workitem.status in ["Completed", "Cancelled"]
 
     def result(
         self,
@@ -255,7 +276,8 @@ class WorkItem(DatabaseTable):
             workitem = WorkItem.objects.only("status", "result_binary").get(pk=self.pk)
             status = workitem.status
 
-            if status == "F" or status == "E":  # FINISHED or ERRORED
+            # COMPLETED, FAILED, or INTERRUPTED
+            if status in ["Completed", "Failed", "Interrupted"]:
                 # grab the result, unpickle it, and return it
                 result = cloudpickle.loads(workitem.result_binary)
                 # if the result is an Error or Exception, raise it
@@ -265,13 +287,13 @@ class WorkItem(DatabaseTable):
                 else:
                     return result
 
-            elif status == "C":  # CANCELED
+            elif status == "Cancelled":
                 raise CancelledError(
                     "This item was cancelled and has no result. If this is unexpected, "
                     "be sure to check your worker logs."
                 )
 
-            elif status == "P" or status == "R":  # PENDING or RUNNING
+            elif status in ["Pending", "Running"]:
                 # sleep the set amount before restarting the while loop
                 time.sleep(sleep_step)
 
@@ -281,3 +303,10 @@ class WorkItem(DatabaseTable):
 
 class CancelledError(Exception):
     pass
+
+
+class WorkerInterruptedError(Exception):
+    """
+    Stored as the result of a WorkItem when its worker was stopped (e.g. via
+    SIGTERM or ctrl+c) before the item could finish.
+    """

@@ -1,6 +1,3 @@
-# -*- coding: utf-8 -*-
-
-import logging
 import shutil
 import subprocess
 
@@ -8,7 +5,7 @@ from numpy.random import choice
 
 from simmate.toolkit import Composition, Structure
 from simmate.toolkit.creators.structure.base import StructureCreator
-from simmate.utils import get_directory
+from simmate.utils import get_directory, logger
 
 # This input is based off of...
 #   https://github.com/xtalopt/randSpg/blob/master/sample/randSpg.in
@@ -115,7 +112,7 @@ class XtaloptStructure(StructureCreator):
         ]
 
         # first establish the min/max values for the lattice vectors and angles
-        #!!! change these to user inputs in the future
+        # !!! change these to user inputs in the future
         # There's no fixed volume setting for XtalOpt so I need to set a
         # minVol, maxVol, and vector limits
         volume = composition.volume_estimate()
@@ -154,10 +151,11 @@ class XtaloptStructure(StructureCreator):
 
         # call randSpg
         subprocess.run(
-            f"{self.command} {str(input_file)}",
+            f"{self.command} {input_file!s}",
             cwd=temp_directory,
             shell=True,
             capture_output=True,
+            check=False,
         )
 
         # BUG: even failed runs return a successful error code
@@ -178,7 +176,7 @@ class XtaloptStructure(StructureCreator):
         shutil.rmtree(temp_directory)
 
         if not structure:
-            logging.info(
+            logger.info(
                 f"Removed spacegroup {spacegroup} from options due to failure. "
                 "This will not be selected moving forward."
             )
@@ -222,7 +220,7 @@ class XtaloptStructure(StructureCreator):
         ]
 
         # first establish the min/max values for the lattice vectors and angles
-        #!!! change these to user inputs in the future
+        # !!! change these to user inputs in the future
         # There's no fixed volume setting for XtalOpt so I need to set a
         # minVol, maxVol, and vector limits
         volume = composition.volume_estimate()

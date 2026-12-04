@@ -104,8 +104,8 @@
                                  role="tabpanel"
                                  aria-labelledby="v-pills-favorites-tab">
                                 <div class="table-responsive mb-5">
-                                    <table class="table table-striped align-middle dataset-table">
-                                        <thead class="table-primary">
+                                    <table class="table table-simmate dataset-table">
+                                        <thead>
                                             <tr>
                                                 <th scope="col" style="width: 30%">Dataset</th>
                                                 <th scope="col" style="width: 70%">Description</th>
@@ -114,7 +114,7 @@
                                         <tbody>
                                             {% for section in sections %}
                                                 {% for dataset in section.datasets %}
-                                                    {% if dataset.display_name == "Projects" or dataset.display_name == "Workers" or dataset.display_name == "Market Data & Price Catalog" or dataset.display_name == "Chemical Substances" %}
+                                                    {% if dataset.display_name == "Projects" or dataset.display_name == "Leaderboards" or dataset.display_name == "Market Data & Price Catalog" or dataset.display_name == "Chemical Substances" %}
                                                         {% with dataset.table as table %}
                                                             <tr>
                                                                 <td>
@@ -162,8 +162,8 @@
                                      role="tabpanel"
                                      aria-labelledby="v-pills-{{ section.name|slugify }}-tab">
                                     <div class="table-responsive mb-5">
-                                        <table class="table table-striped align-middle dataset-table">
-                                            <thead class="table-primary">
+                                        <table class="table table-simmate dataset-table">
+                                            <thead>
                                                 <tr>
                                                     <th scope="col" style="width: 30%">Dataset</th>
                                                     <th scope="col" style="width: 70%">Description</th>
@@ -247,8 +247,8 @@
                             <i class="bi bi-gem"></i> Crystalline Catalogs
                         </h4>
                         <div class="table-responsive mb-5">
-                            <table class="table table-striped align-middle text-nowrap">
-                                <thead class="table-primary">
+                            <table class="table table-simmate text-nowrap">
+                                <thead>
                                     <tr>
                                         <th scope="col" style="width: 35%">Dataset</th>
                                         <th scope="col" style="width: 15%">Total Rows</th>
@@ -319,8 +319,8 @@
                             <i class="bi bi-nut"></i> Molecular Catalogs
                         </h4>
                         <div class="table-responsive mb-4">
-                            <table class="table table-striped align-middle text-nowrap">
-                                <thead class="table-primary">
+                            <table class="table table-simmate text-nowrap">
+                                <thead>
                                     <tr>
                                         <th scope="col" style="width: 35%">Dataset</th>
                                         <th scope="col" style="width: 15%">Total Rows</th>
@@ -337,6 +337,17 @@
                                             <a href="https://assets.simmate.org/chembl/archive/ChemblMolecule-full-2026-08-17.csv.zip"
                                                class="btn btn-sm btn-primary me-1"><i class="bi bi-download"></i> CSV</a>
                                             <a href="https://assets.simmate.org/chembl/archive/ChemblMolecule-full-2026-08-17.parquet"
+                                               class="btn btn-sm btn-primary"><i class="bi bi-download"></i> Parquet</a>
+                                        </td>
+                                    </tr>
+                                    <tr>
+                                        <td>Protein Data Bank (PDB) Ligands</td>
+                                        <td>~50,000</td>
+                                        <td>20 MB</td>
+                                        <td>
+                                            <a href="https://assets.simmate.org/pdb/archive/PdbLigand-full-2026-10-14.csv.zip"
+                                               class="btn btn-sm btn-primary me-1"><i class="bi bi-download"></i> CSV</a>
+                                            <a href="https://assets.simmate.org/pdb/archive/PdbLigand-full-2026-10-14.parquet"
                                                class="btn btn-sm btn-primary"><i class="bi bi-download"></i> Parquet</a>
                                         </td>
                                     </tr>

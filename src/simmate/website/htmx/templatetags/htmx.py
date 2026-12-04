@@ -1,10 +1,10 @@
-# -*- coding: utf-8 -*-
-
 import json
 import urllib
+from datetime import date, datetime
 
 from django import template
 from django.template.loader import render_to_string
+from django.utils import timezone
 from django.utils.safestring import mark_safe
 from plotly.graph_objects import Figure
 
@@ -17,6 +17,15 @@ register = template.Library()
 
 def _get_input_label(name: str, label: str) -> str:
     return label if label else name.replace("_", " ").title()
+
+
+def _is_input_required(context, required: bool) -> bool:
+    # Search and update-many forms only use the inputs that are filled in, so
+    # nothing is required in them (even if it is when creating an entry). The
+    # label of a required input is marked with a "*".
+    component = context.get("component")
+    component_type = getattr(component, "component_type", None)
+    return required and component_type not in ["search", "update_many"]
 
 
 def _get_input_value(context, name: str) -> any:
@@ -61,10 +70,8 @@ def _get_input_options(context, name, options=None):
         options = getattr(component, default_name)
     elif default_name in component.form_data:
         options = component.form_data[default_name]
-    elif hasattr(component, "table") and hasattr(
-        getattr(component, "table"), default_name
-    ):
-        options = getattr(getattr(component, "table"), default_name)
+    elif hasattr(component, "table") and hasattr(component.table, default_name):
+        options = getattr(component.table, default_name)
     else:
         options = []
     return options
@@ -183,6 +190,7 @@ def htmx_text_input(
     Display a single-line text input widget.
     """
     label = _get_input_label(name, label)
+    required = _is_input_required(context, required)
     current_value = _get_input_value(context, name)
     component = context.get("component")
     return locals()
@@ -209,6 +217,7 @@ def htmx_text_area(
     Display a multi-line text input widget.
     """
     label = _get_input_label(name, label)
+    required = _is_input_required(context, required)
     current_value = _get_input_value(context, name)
     component = context.get("component")
     return locals()
@@ -225,10 +234,10 @@ def htmx_number_input(
     show_label: bool = True,
     help_text: str = None,
     placeholder: str = None,
-    maximum: float | int = None,
-    minimum: float | int = None,
+    maximum: float = None,
+    minimum: float = None,
     is_int: bool = False,
-    step_size: float | int = None,
+    step_size: float = None,
     defer: bool = True,
     required: bool = False,
     indicator: str = "#loading-spinner-corner",
@@ -237,6 +246,7 @@ def htmx_number_input(
     Display a numeric input widget.
     """
     label = _get_input_label(name, label)
+    required = _is_input_required(context, required)
     current_value = _get_input_value(context, name)
 
     if not step_size:
@@ -273,7 +283,16 @@ def htmx_date_input(
     Uses the browser-native <input type="date"> so no extra JS library is needed.
     """
     label = _get_input_label(name, label)
+    required = _is_input_required(context, required)
     current_value = _get_input_value(context, name)
+    # Date inputs only accept ISO text (e.g. "2026-12-31"), not the localized
+    # text that django renders for date objects (e.g. from a table entry)
+    if isinstance(current_value, datetime) and timezone.is_aware(current_value):
+        current_value = timezone.localtime(current_value)
+    if isinstance(current_value, date):
+        current_value = current_value.strftime(
+            "%Y-%m-%dT%H:%M" if include_time else "%Y-%m-%d"
+        )
     component = context.get("component")
     return locals()
 
@@ -298,6 +317,7 @@ def htmx_checkbox(
     Display a checkbox widget.
     """
     label = _get_input_label(name, label)
+    required = _is_input_required(context, required)
     current_value = _get_input_value(context, name)
     component = context.get("component")
     return locals()
@@ -321,6 +341,7 @@ def htmx_radio(
     Display a radio select widget.
     """
     label = _get_input_label(name, label)
+    required = _is_input_required(context, required)
     options = _get_input_options(context, name, options)
     initial_value = _get_input_value(context, name)
 
@@ -353,6 +374,7 @@ def htmx_button_select(
     Display a button select widget (i.e., a button group of options)
     """
     label = _get_input_label(name, label)
+    required = _is_input_required(context, required)
     options = _get_input_options(context, name, options)
     initial_value = _get_input_value(context, name)
 
@@ -383,6 +405,7 @@ def htmx_selectbox(
     allow_custom_input: bool = False,
     multiselect: bool = False,
     defer: bool = True,
+    required: bool = False,
     method_name: str = None,  # fxn_to_call -- presumes defer=False
     include: str = None,
     indicator: str = "#loading-spinner-corner",
@@ -391,6 +414,7 @@ def htmx_selectbox(
     Display a selectbox widget.
     """
     label = _get_input_label(name, label)
+    required = _is_input_required(context, required)
     if label.endswith(" Id"):
         label = label[:-3]
     elif label.endswith(" Ids"):
@@ -422,6 +446,8 @@ def htmx_selectbox(
         "searchpopout": "offcanvasQuickSearch",
         "updatemanypopout": "offcanvasUpdater",
         "createpopout": "offcanvasAddEntry",
+        # a second create popout on the same page (e.g. the inventory dashboard)
+        "requestpopout": "offcanvasNewRequest",
     }.get(component.component_key, None)
 
     return locals()
@@ -438,6 +464,7 @@ def htmx_button(
     show_label: bool = True,
     theme: str = "primary",
     icon: str = None,
+    icon_right: bool = False,
     small: bool = False,
     javascript_only: bool = False,
     include: str = None,
@@ -511,17 +538,12 @@ def htmx_molecule_input(
     reference_input_name = f"{name}__molecule_reference"
     custom_input_name = f"{name}__molecule_custom"
 
-    show_option_labels = (
-        True
-        if [
-            allow_sketcher_input,
-            allow_text_input,
-            allow_reference_input,
-            allow_custom_input,
-        ].count(True)
-        > 1
-        else False
-    )
+    show_option_labels = [
+        allow_sketcher_input,
+        allow_text_input,
+        allow_reference_input,
+        allow_custom_input,
+    ].count(True) > 1
     if show_option_labels:
         noption = 1
         if allow_custom_input:
@@ -689,7 +711,7 @@ def htmx_periodic_table_input(
 #     # for button
 #     button_name: str = None,
 #     button_theme: str = "primary",
-#     button_icon: str = "magnify",
+#     button_icon: str = "search",
 #     # for selectbox
 #     show_selectbox: bool = False,
 #     selectbox_name: str = None,

@@ -1,8 +1,6 @@
-# -*- coding: utf-8 -*-
-
 """
 Generates `fake_data.zip`, which holds fake workers and work items for tests
-and for exploring the compute dashboard (see `simmate dev load-test-data`).
+and for exploring the compute dashboard (see `simmate database load-test-data`).
 
 Rerun this script whenever the compute models change. The output is
 deterministic (fixed random seed), so the zip only changes when this script
@@ -15,13 +13,13 @@ worker ever picks up one of the pending items.
 import random
 import time
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import cloudpickle
 
-from simmate.database import connect  # isort: skip
+from simmate.database import connect  # ruff: isort: skip
 
-from simmate.database.utils import (  # isort: skip
+from simmate.database.utils import (  # ruff: isort: skip
     get_fake_data_path,
     get_fake_users,
     write_fake_data,
@@ -29,7 +27,7 @@ from simmate.database.utils import (  # isort: skip
 
 random.seed(1234)
 
-REFERENCE_DATE = datetime(2026, 10, 1, 12, tzinfo=timezone.utc)
+REFERENCE_DATE = datetime(2026, 10, 1, 12, tzinfo=UTC)
 NOW = REFERENCE_DATE  # the loader shifts all dates so that this becomes "now"
 
 LABEL = "compute_management"
@@ -155,7 +153,8 @@ def add_item(workflow: tuple, created_at: datetime, **kwargs):
         created_at=created_at,
         updated_at=created_at,
         tags=[queue, name],
-        status="P",
+        name=name,
+        status="Pending",
         fxn=FXN,
         args=ARGS,
         kwargs=KWARGS,
@@ -180,7 +179,7 @@ for created_at in sorted(
     if not match:
         if NOW - created_at > timedelta(hours=6):
             # nobody picked it up, so someone cancelled it
-            add_item(workflow, created_at, status="C", updated_at=created_at + timedelta(hours=6))  # fmt: skip
+            add_item(workflow, created_at, status="Cancelled", updated_at=created_at + timedelta(hours=6))  # fmt: skip
         continue
     worker, started_at = match
 
@@ -195,7 +194,7 @@ for created_at in sorted(
     add_item(
         workflow,
         created_at,
-        status="E" if is_error else "F",
+        status="Failed" if is_error else "Completed",
         started_at=started_at,
         updated_at=finished_at,
         worker_id=worker["id"],
@@ -216,12 +215,12 @@ for worker in workers:
         add_item(
             workflow,
             started_at - timedelta(minutes=random.uniform(1, 30)),
-            status="R",
+            status="Running",
             started_at=started_at,
             updated_at=started_at,
             worker_id=worker["id"],
         )
-long_item = next(i for i in work_items if i["status"] == "R")
+long_item = next(i for i in work_items if i["status"] == "Running")
 long_item["started_at"] = long_item["updated_at"] = NOW - timedelta(hours=30)
 long_item["created_at"] = NOW - timedelta(hours=31)
 
@@ -238,7 +237,7 @@ work_items.sort(key=lambda i: i["created_at"])
 
 for worker in workers:
     items = [i for i in work_items if i["worker_id"] == worker["id"]]
-    done = [i for i in items if i["status"] in ("F", "E")]
+    done = [i for i in items if i["status"] in ("Completed", "Failed")]
     up_time = (worker["_end"] - worker["_start"]).total_seconds()
     workflow_time = sum(
         (i["updated_at"] - i["started_at"]).total_seconds() for i in done

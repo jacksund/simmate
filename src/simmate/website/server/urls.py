@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-
 from django.contrib import admin
 from django.urls import include, path
 from django.views.generic import RedirectView
@@ -52,6 +50,20 @@ urlpatterns = [
         route="favicon.ico",
         view=RedirectView.as_view(
             url="/static/images/simmate-icon.svg", permanent=True
+        ),
+    ),
+    #
+    # One-line installers (see envs/install/)
+    path(
+        route="install.sh",
+        view=RedirectView.as_view(
+            url="https://raw.githubusercontent.com/jacksund/simmate/main/envs/install/install.sh"
+        ),
+    ),
+    path(
+        route="install.ps1",
+        view=RedirectView.as_view(
+            url="https://raw.githubusercontent.com/jacksund/simmate/main/envs/install/install.ps1"
         ),
     ),
     #

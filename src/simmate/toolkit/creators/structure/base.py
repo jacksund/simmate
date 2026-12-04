@@ -1,11 +1,8 @@
-# -*- coding: utf-8 -*-
-
-import logging
 from abc import ABC, abstractmethod
 
 from django.utils.functional import classproperty
 
-from simmate.utils import dispatch
+from simmate.utils import dispatch, logger
 
 
 class StructureCreator(ABC):
@@ -20,7 +17,6 @@ class StructureCreator(ABC):
         a new structure, so you would find all valid combinations here in the
         __init__ so you don't have to repeatedly find combos below in create()
         """
-        pass
 
     @classproperty
     def name(cls):
@@ -91,7 +87,6 @@ class StructureCreator(ABC):
         to update the self.lattice_creator method to a more accurate volume.
         I can run machine learning code here before updating too.
         """
-        pass
 
     def create_structure_with_validation(self, validators=[], max_attempts=100):
         # While some structure creators go through validation while they are being
@@ -102,7 +97,7 @@ class StructureCreator(ABC):
         # Until we get a new valid structure (or run out of attempts), keep trying
         # with our given source. Assume we don't have a valid structure until
         # proven otherwise
-        logging.info(f"Creating new structure with {self.name}")
+        logger.info(f"Creating new structure with {self.name}")
         new_structure = False
         attempt = 0
         while not new_structure and attempt <= max_attempts:
@@ -119,7 +114,7 @@ class StructureCreator(ABC):
                     if not is_valid:
                         # if it is not unique, we can throw away the structure and
                         # try the loop again.
-                        logging.info(
+                        logger.info(
                             "Generated structure is failed validation by "
                             f"{validator.name}. Trying again."
                         )
@@ -132,14 +127,14 @@ class StructureCreator(ABC):
         # see if we got a structure or if we hit the max attempts and there's
         # a serious problem!
         if not new_structure:
-            logging.warning(
+            logger.warning(
                 "Failed to create a structure! Consider changing your settings or"
                 " contact our team for help."
             )
             return False, False
 
         # Otherwise we were successful
-        logging.info("Creation Successful.")
+        logger.info("Creation Successful.")
 
         # return the structure and its parents
         return new_structure

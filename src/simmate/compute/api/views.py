@@ -1,8 +1,5 @@
-# -*- coding: utf-8 -*-
-
 import base64
 
-import cloudpickle
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
 from django.http import JsonResponse
@@ -63,10 +60,11 @@ def get_next_work_item(request):
         )
 
     with transaction.atomic():
-        # Query for PENDING WorkItems, lock it for editing, and update status
+        # Query for PENDING WorkItems, lock it for editing, and update status.
+        # API workers only get items that were marked safe for them.
         workitem = (
             WorkItem.objects.select_for_update(skip_locked=True)
-            .filter(status="P")
+            .filter(status="Pending", is_api_worker_safe=True)
             .filter_by_tags(tags)
             .order_by("created_at")
             .first()
@@ -78,7 +76,7 @@ def get_next_work_item(request):
             return JsonResponse({"detail": "No pending work items found."}, status=204)
 
         # Update status to running
-        workitem.status = "R"
+        workitem.status = "Running"
         workitem.started_at = timezone.now()
         # We don't have a worker object for API workers at the moment, so worker is null
         workitem.save(update_fields=["status", "started_at", "updated_at"])
@@ -101,7 +99,7 @@ def update_work_item(request, work_item_id):
     API endpoint for remote workers to submit the result of a WorkItem.
     Expects JSON data:
     {
-        "status": "F" or "E" or "P",
+        "status": "Completed" or "Failed" or "Pending" or "Interrupted",
         "result": "<base64_encoded_pickled_result>"
     }
     """
@@ -110,6 +108,9 @@ def update_work_item(request, work_item_id):
 
     if not status or not result_b64:
         return JsonResponse({"detail": "Missing status or result data."}, status=400)
+
+    if status not in WorkItem.status_options:
+        return JsonResponse({"detail": f"Invalid status '{status}'."}, status=400)
 
     if not check_worker_permissions(request.user):
         return JsonResponse(
@@ -126,6 +127,14 @@ def update_work_item(request, work_item_id):
             workitem = WorkItem.objects.select_for_update().get(pk=work_item_id)
         except WorkItem.DoesNotExist:
             return JsonResponse({"detail": "WorkItem not found."}, status=404)
+
+        # an interrupted worker may report late, after the item already
+        # completed. Only running items can be interrupted.
+        if status == "Interrupted" and workitem.status != "Running":
+            return JsonResponse(
+                {"detail": "WorkItem is not running. Ignoring interruption."},
+                status=200,
+            )
 
         workitem.result_binary = result_binary
         workitem.status = status

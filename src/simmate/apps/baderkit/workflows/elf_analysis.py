@@ -1,15 +1,15 @@
-# -*- coding: utf-8 -*-
 import os
 from pathlib import Path
 
 from baderkit.core import ElfLabeler, SpinElfLabeler
 from baderkit.core.labelers.bifurcation_graph.enum_and_styling import FeatureType
 
+from simmate.database import connect  # ruff: isort: skip
+
 from simmate.apps.baderkit.models import (
     ElfAnalysisCalculation,
     SpinElfAnalysisCalculation,
 )
-from simmate.database import connect
 from simmate.workflows.core import Workflow
 
 
@@ -22,7 +22,6 @@ class ElfAnalysisBase(Workflow):
 
     labeler_class = None
     required_files = ["CHGCAR", "ELFCAR", "POTCAR"]
-    use_database = False
     use_previous_directory = ["CHGCAR", "ELFCAR", "POTCAR"]
 
     @classmethod

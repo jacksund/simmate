@@ -1,12 +1,9 @@
-# -*- coding: utf-8 -*-
-
-import logging
-
 from rich.progress import track
 
 from simmate.apps.rdkit.models import Molecule
 from simmate.database.core import table_column
 from simmate.database.mixins import ThirdPartyData
+from simmate.utils import logger
 
 from ..web_scraper import PpdbWebScraper
 
@@ -27,10 +24,22 @@ class PpdbMolecule(ThirdPartyData, Molecule):
 
     class Meta:
         db_table = "ppdb__molecules"
+        verbose_name = "PPDB Molecule"
 
     external_website = "https://sitem.herts.ac.uk/aeru/ppdb/en/index.htm"
     source_doi = "https://sitem.herts.ac.uk/aeru/ppdb/en/atoz.htm"
     is_redistribution_allowed = False
+
+    substance = table_column.ForeignKey(
+        "inventory_management.Substance",
+        on_delete=table_column.SET_NULL,
+        related_name="ppdb_entries",
+        blank=True,
+        null=True,
+    )
+    """
+    The registered substance that this entry corresponds to, if any.
+    """
 
     name = table_column.TextField(blank=True, null=True)
     """
@@ -244,7 +253,7 @@ class PpdbMolecule(ThirdPartyData, Molecule):
             **kwargs,
         )
 
-        logging.info("Saving to simmate database...")
+        logger.info("Saving to simmate database...")
         for entry_data in track(all_data):
             entry_id = entry_data.pop("id")
             try:
@@ -255,9 +264,9 @@ class PpdbMolecule(ThirdPartyData, Molecule):
                         **entry_data,
                     ),
                 )
-            except:
-                logging.info(f"Failed to load entry {entry_id} into database")
+            except Exception:
+                logger.info(f"Failed to load entry {entry_id} into database")
                 continue
 
-        logging.info("Adding molecule fingerprints...")
+        logger.info("Adding molecule fingerprints...")
         cls.populate_fingerprint_database()

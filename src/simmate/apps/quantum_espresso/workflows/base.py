@@ -1,12 +1,10 @@
-# -*- coding: utf-8 -*-
-
 from pathlib import Path
 
 from django.utils.functional import classproperty
 
 from simmate.config import settings
 from simmate.toolkit import Structure
-from simmate.workflows.common import S3Workflow, StructureWorkflow
+from simmate.workflows.common import ShellWorkflow, StructureWorkflow
 
 from ..error_handlers import Bfgs, MaxSteps
 from ..inputs import (
@@ -18,10 +16,12 @@ from ..inputs import (
 
 
 # TODO: add StructureInputWorkflow mixin which can be made from VaspWorkflow class
-class PwscfWorkflow(S3Workflow, StructureWorkflow):
+class PwscfWorkflow(ShellWorkflow, StructureWorkflow):
     _parameter_methods = (
-        S3Workflow._parameter_methods + StructureWorkflow._parameter_methods
+        ShellWorkflow._parameter_methods + StructureWorkflow._parameter_methods
     )
+
+    use_database = True
 
     required_files = ["pwscf.in"]
 
@@ -167,9 +167,9 @@ class PwscfWorkflow(S3Workflow, StructureWorkflow):
                 "run",
                 "--rm",
                 "--volume",
-                f'"{str(directory)}":/qe_calc',
+                f'"{directory!s}":/qe_calc',
                 "--volume",
-                f'"{str(settings.quantum_espresso.pseudo_dir)}":/potentials',
+                f'"{settings.quantum_espresso.pseudo_dir!s}":/potentials',
                 settings.quantum_espresso.docker.image,
                 "sh",
                 "-c",

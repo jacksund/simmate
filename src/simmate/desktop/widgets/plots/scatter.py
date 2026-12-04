@@ -5,7 +5,7 @@ import polars
 import pyqtgraph as pg
 
 from simmate.desktop.widgets.plots.base import PlotPanel
-from simmate.desktop.widgets.plots.columns import CATEGORY, DATE, NUMBER
+from simmate.desktop.widgets.plots.columns import CATEGORY, DATE, NUMBER, DataColumns
 from simmate.desktop.widgets.plots.points import PointsLayer
 from simmate.desktop.widgets.plots.style import (
     ColorMapping,
@@ -31,7 +31,9 @@ class ScatterPanel(PlotPanel):
     description = "Two columns against each other, a point per compound"
 
     def __init__(
-        self, df: polars.DataFrame, svg_of: Callable[[int], bytes] | None = None
+        self,
+        df: polars.DataFrame | DataColumns,
+        svg_of: Callable[[int], bytes] | None = None,
     ):
         super().__init__(df, svg_of)
         self.column_setting("x", "X axis", (NUMBER, DATE), default="cLogP")
@@ -67,9 +69,6 @@ class ScatterPanel(PlotPanel):
         self.points = PointsLayer(
             self,
             plot,
-            describe=lambda point: self.describe_row(
-                self.points.rows[point][0], [self.value("x"), self.value("y")]
-            ),
             show_card=lambda: self.value("hover_card"),
         )
         self.key = PlotKey(plot)

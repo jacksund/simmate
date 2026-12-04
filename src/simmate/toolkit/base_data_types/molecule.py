@@ -1,6 +1,3 @@
-# -*- coding: utf-8 -*-
-
-import logging
 import os
 import re
 import sys
@@ -23,6 +20,8 @@ from rdkit.Chem import (
 )
 from rdkit.Chem.Draw import IPythonConsole, rdMolDraw2D
 from rdkit.Chem.Scaffolds import MurckoScaffold
+
+from simmate.utils import logger
 
 # Automatically enable common settings for molecule printing
 IPythonConsole.ipython_useSVG = True
@@ -234,7 +233,7 @@ class Molecule:
                 if key in formal_charge_rules:
                     expected_charge = formal_charge_rules[key]
                     if charge != expected_charge:
-                        logging.warning(
+                        logger.warning(
                             f"WARNING: Setting formal charge {expected_charge:+d} "
                             f"on {symbol} with valence {total_valence} at atom "
                             f"index {error_atom.GetIdx()}"
@@ -300,13 +299,9 @@ class Molecule:
     def is_smarts(self):
         smiles = self.to_smiles()
 
-        if "*" in smiles:
-            return True
-
         # TODO: what else can I check?
         # https://www.daylight.com/dayhtml/doc/theory/theory.smarts.html
-
-        return False
+        return "*" in smiles
 
     # -------------------------------------------------------------------------
 
@@ -425,8 +420,8 @@ class Molecule:
                 if not allow_h_in_wildcard:
                     smarts = smarts.replace("*", "!#1")
 
-            except:
-                logging.warning(
+            except Exception:
+                logger.warning(
                     "Failed to read SMARTS with expand_explicit_notation=True. "
                     "This can happen when you have a more advanced SMARTS. "
                     "Explicit notation will be skipped."
@@ -533,7 +528,7 @@ class Molecule:
             return cls.from_mae_file(filename)
 
         elif filename.suffix == ".xyz":
-            return cls.from_xyz_file(filename)
+            return cls.from_xyz_file(filename, **kwargs)
 
         elif filename.suffix == ".cxsmiles":
             raise NotImplementedError()
@@ -592,6 +587,16 @@ class Molecule:
         from simmate.toolkit.file_converters import MaeAdapter
 
         return MaeAdapter.get_toolkits_from_file(filename, **kwargs)
+
+    @classmethod
+    def from_xyz_file(cls, filename: str | Path, **kwargs):
+        """
+        Takes a XYZ file (*.xyz) and converts it to a `Molecule` object. Bonds are
+        worked out from the atoms' positions (see `XyzAdapter`).
+        """
+        from simmate.toolkit.file_converters import XyzAdapter
+
+        return XyzAdapter.get_toolkit_from_file(filename, **kwargs)
 
     @classmethod
     def from_csv_file(
@@ -677,16 +682,14 @@ class Molecule:
         # if the value is a str and it relates to a filepath, then we load the
         # structure from a file.
         elif isinstance(molecule, str) and any(
-            [
-                molecule.endswith(ext)
-                for ext in [
-                    ".smi",
-                    ".sdf",
-                    ".inchi",
-                    ".cxsmiles",
-                    ".mol",
-                    ".mol2",
-                ]
+            molecule.endswith(ext)
+            for ext in [
+                ".smi",
+                ".sdf",
+                ".inchi",
+                ".cxsmiles",
+                ".mol",
+                ".mol2",
             ]
         ):
             if Path(molecule).exists():
@@ -705,7 +708,7 @@ class Molecule:
         elif isinstance(molecule, str):
             try:
                 return cls.from_smiles(molecule)
-            except:
+            except Exception:
                 raise Exception("Unknown string format OR incorrect smiles.")
 
         # If we have a list, then we likely have a list of molecules, where
@@ -724,14 +727,28 @@ class Molecule:
 
     # OUTPUT METHODS
 
-    def to_sdf(self, include_metadata: bool = False) -> str:
+    def to_sdf(
+        self,
+        include_metadata: bool = False,
+        properties: dict | None = None,
+    ) -> str:
         """
         Converts the current `Molecule` object to an SDF string
+
+        Args:
+            include_metadata: Whether to write the molecule's metadata (e.g. as read
+                from an SDF file) as properties.
+            properties: Extra key-value pairs to write as properties, e.g. a table
+                row's columns. Keys with a value of None are skipped.
         """
         sdf = AllChem.MolToMolBlock(self.rdkit_molecule)
 
         if include_metadata and self.metadata:
             for key, value in self.metadata.items():
+                sdf += f"\n>  <{key}>\n{value}\n"
+
+        for key, value in (properties or {}).items():
+            if value is not None:
                 sdf += f"\n>  <{key}>\n{value}\n"
 
         sdf += "\n$$$$\n"
@@ -1027,7 +1044,7 @@ class Molecule:
 
     @property
     def num_components(self):
-        return len(self.num_components)
+        return len(self.components)
 
     @property
     def largest_component(self):  # -> Molecule
@@ -1043,6 +1060,104 @@ class Molecule:
         all_counts = [c.num_atoms for c in all_components]
         largest_idx = all_counts.index(max(all_counts))
         return all_components[largest_idx]
+
+    def get_flattened(self):  # -> Molecule
+        """
+        Gives a copy of the molecule with all stereochemistry removed (i.e. the
+        "flat" version of a stereoisomer).
+        """
+        flat = self.copy()
+        AllChem.RemoveStereochemistry(flat.rdkit_molecule)
+        return flat
+
+    common_solvents = [
+        "O",  # water
+        "CO",  # methanol
+        "CCO",  # ethanol
+        "CC(C)O",  # isopropanol
+        "CC(C)=O",  # acetone
+        "CS(C)=O",  # DMSO
+        "CN(C)C=O",  # DMF
+        "CC#N",  # acetonitrile
+        "C1CCOC1",  # THF
+        "CCOC(C)=O",  # ethyl acetate
+        "ClCCl",  # dichloromethane
+        "ClC(Cl)Cl",  # chloroform
+        "Cc1ccccc1",  # toluene
+        "C1COCCO1",  # 1,4-dioxane
+    ]
+    """
+    Canonical SMILES of solvents that are recognized as the solvent of a
+    solvate (see `get_salt_parts`).
+    """
+
+    def get_salt_parts(self) -> dict:
+        """
+        Splits a salt or solvate into its parent, counterion, and solvent.
+
+        Only one level is split at a time, so combined cases are a chain. For
+        example, a salt hydrate gives the salt (without water) as its parent
+        and water as its solvent, and that salt then gives its largest
+        fragment as the parent and the other ion as its counterion.
+
+        The rules are:
+            - one distinct fragment, or a tie for the largest fragment (e.g.
+              `[Na+].[Cl-]`), gives nothing
+            - if exactly one of the smaller fragments is a `common_solvents`
+              entry, the parent is the molecule with all copies of it removed
+            - if all of the smaller fragments are the same, the parent is the
+              largest fragment (as written, not neutralized) and the smaller
+              one is the counterion
+            - anything else (e.g. several distinct counterions or mixed
+              solvates) gives only the largest fragment as the parent
+
+        Counterions can be charged or neutral (e.g. HCl drawn as `Cl`), so a
+        two-molecule co-crystal (e.g. caffeine and oxalic acid) is treated as
+        a salt, with the smaller molecule as its counterion.
+
+        Returns:
+            A dictionary with the SMILES of the `parent` and, when found, the
+            `counterion` or `solvent`. This is empty when the molecule does
+            not split.
+        """
+        fragments = {c.to_smiles(): c.num_atoms_heavy for c in self.components}
+        if len(fragments) < 2:
+            return {}
+        largest_size = max(fragments.values())
+        largest = [smiles for smiles, size in fragments.items() if size == largest_size]
+        if len(largest) > 1:
+            return {}
+        largest = largest[0]
+        smaller = [smiles for smiles in fragments if smiles != largest]
+
+        solvents = [smiles for smiles in smaller if smiles in self.common_solvents]
+        if len(solvents) == 1:
+            solvent = solvents[0]
+            parent = ".".join(
+                c.to_smiles() for c in self.components if c.to_smiles() != solvent
+            )
+            # rebuilt so the parent is canonical (e.g. fragment order)
+            parent = self.__class__.from_smiles(parent).to_smiles()
+            return dict(parent=parent, solvent=solvent)
+
+        if len(smaller) == 1:
+            return dict(parent=largest, counterion=smaller[0])
+
+        return dict(parent=largest)
+
+    def get_ion_type(self) -> str | None:
+        """
+        Gives "monatomic_ion" or "polyatomic_ion" for a single charged
+        fragment (e.g. `[Na+]` or `CC(=O)[O-]`), and None otherwise.
+        """
+        if (
+            self.num_components != 1
+            or AllChem.GetFormalCharge(self.rdkit_molecule) == 0
+        ):
+            return None
+        # hydrogens are counted, so that e.g. [NH4+] is polyatomic
+        num_atoms = self.rdkit_molecule.GetNumAtoms(onlyExplicit=False)
+        return "monatomic_ion" if num_atoms == 1 else "polyatomic_ion"
 
     # -------------------------------------------------------------------------
 
@@ -1549,7 +1664,7 @@ class Molecule:
         # score will be between 1 (easy to make) and 10 (very difficult to make)
         try:  # BUG: what if it's a mixture?
             return sascorer.calculateScore(self.rdkit_molecule)
-        except:
+        except Exception:
             return None
 
     # -------------------------------------------------------------------------
@@ -1563,7 +1678,7 @@ class Molecule:
         query match location in the molecule and then return the R-groups
         that were connected to the match.
         """
-        matches, failures = rdRGroupDecomposition.RGroupDecompose(
+        matches, _failures = rdRGroupDecomposition.RGroupDecompose(
             [smarts.rdkit_molecule],
             [self.rdkit_molecule],
             # asSmiles=True,
@@ -1589,7 +1704,7 @@ class Molecule:
         rdkit_scaffold = MurckoScaffold.GetScaffoldForMol(self.rdkit_molecule)
         try:
             return self.__class__(rdkit_scaffold)
-        except:
+        except Exception:
             # BUG: should I raise error for failed scaffolds? e.g. "CC(=O)O" gives ""
             return None
 
@@ -1616,7 +1731,7 @@ class Molecule:
         results = {}
 
         fragment_types = [
-            d for d in Descriptors.__dict__.keys() if d.startswith("fr_")
+            d for d in Descriptors.__dict__ if d.startswith("fr_")
         ]  # + ["NHOHCount", "NOCount"]
 
         for fragment_type in fragment_types:

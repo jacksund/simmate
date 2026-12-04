@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-
 """
 This defines commands for managing your Simmate computational resources. All commands are
 accessible through the "simmate compute" command.
@@ -18,7 +16,6 @@ def compute():
     Commands for managing computational resources, including workers, clusters,
     and task scheduling.
     """
-    pass
 
 
 worker_app = typer.Typer(rich_markup_mode="markdown", cls=AlphabeticalGroup)
@@ -37,7 +34,6 @@ def worker():
     """
     Commands for starting individual Simmate Workers.
     """
-    pass
 
 
 @cluster_app.callback(no_args_is_help=True)
@@ -45,7 +41,6 @@ def cluster():
     """
     Commands for starting and managing clusters of Simmate Workers.
     """
-    pass
 
 
 @scheduler_app.callback(no_args_is_help=True)
@@ -53,7 +48,6 @@ def scheduler():
     """
     Commands for running the scheduler of periodic tasks.
     """
-    pass
 
 
 @workitems_app.callback(no_args_is_help=True)
@@ -61,7 +55,6 @@ def workitems():
     """
     Commands for viewing and managing jobs (WorkItems) in the queue.
     """
-    pass
 
 
 @scheduler_app.command("start")
@@ -72,7 +65,7 @@ def start_scheduler():
     This command monitors the "schedules" module of each registered app and
     triggers tasks at their defined intervals.
     """
-    from simmate.database import connect  # isort:skip
+    from simmate.database import connect  # ruff: isort: skip
     from simmate.compute import SimmateScheduler
 
     SimmateScheduler.start()
@@ -109,6 +102,18 @@ def start_worker(
         "--api",
         help="If provided, an API worker will be started using the URL specified in your simmate settings.",
     ),
+    ncores: float = typer.Option(
+        None,
+        help="The number of CPU cores to report for this worker. This is for display only and does not limit the worker. Detected automatically if not given. Not used by API workers yet.",
+    ),
+    ram: float = typer.Option(
+        None,
+        help="The RAM (in GB) to report for this worker. This is for display only and does not limit the worker. Detected automatically if not given. Not used by API workers yet.",
+    ),
+    computer_system: str = typer.Option(
+        None,
+        help="The name of the computer to report this worker as running on. Defaults to this computer's hostname. Not used by API workers yet.",
+    ),
 ):
     """
     Starts a Simmate Worker to execute jobs from the queue.
@@ -117,7 +122,7 @@ def start_worker(
     and execute them.
     """
 
-    from simmate.database import connect  # isort:skip
+    from simmate.database import connect  # ruff: isort: skip
 
     if is_api_worker:
         from simmate.compute import ApiWorker
@@ -140,6 +145,9 @@ def start_worker(
             waittime_on_empty_queue=waittime_on_empty_queue,
             tags=tag,  # this is actually "tags" --> a list of strings
             startup_method=startup_method,
+            ncores=ncores,
+            ram=ram,
+            computer_system=computer_system,
         )
 
     worker.start()
@@ -164,8 +172,8 @@ def start_cluster(
     Starts and manages a cluster of Simmate Workers.
     """
 
-    from simmate.database import connect  # isort:skip
-    from simmate.compute.utils import start_cluster
+    from simmate.database import connect  # ruff: isort: skip
+    from simmate.compute.cluster.utils import start_cluster
 
     start_cluster(
         nworkers=nworkers,
@@ -182,7 +190,7 @@ def list_workitems(
     ),
     status: str = typer.Option(
         None,
-        help="Filter by job status (P=Pending, R=Running, F=Finished, E=Error, C=Cancelled).",
+        help="Filter by job status (Pending, Running, Completed, Failed, Cancelled, Interrupted).",
     ),
     recent: float = typer.Option(
         None,
@@ -193,7 +201,7 @@ def list_workitems(
     Displays a tabular list of jobs and their current status.
     """
 
-    from simmate.database import connect  # isort:skip
+    from simmate.database import connect  # ruff: isort: skip
     from simmate.compute import SimmateExecutor
 
     SimmateExecutor.show_workitems(
@@ -223,7 +231,7 @@ def stats(
     Displays statistics for all jobs (Pending, Running, Finished, etc.).
     """
 
-    from simmate.database import connect  # isort:skip
+    from simmate.database import connect  # ruff: isort: skip
     from simmate.compute import SimmateExecutor
 
     if detail or tag or recent is not None:
@@ -241,7 +249,7 @@ def errors():
     Displays a summary of error messages for all failed jobs in the database.
     """
 
-    from simmate.database import connect  # isort:skip
+    from simmate.database import connect  # ruff: isort: skip
     from simmate.compute import SimmateExecutor
 
     SimmateExecutor.show_error_summary()
@@ -253,10 +261,10 @@ def delete(
         [],
         help="Delete jobs that match these tags.",
     ),
-    finished: bool = typer.Option(
+    completed: bool = typer.Option(
         False,
-        "--finished",
-        help="Delete all jobs with a 'Finished' status.",
+        "--completed",
+        help="Delete all jobs with a 'Completed' status.",
     ),
     all: bool = typer.Option(
         False,
@@ -273,19 +281,19 @@ def delete(
     Deletes jobs from the database.
 
     By default, this deletes jobs that match the provided tags (or jobs with
-    no tags if none are given). Use `--finished` or `--all` for bulk deletion.
+    no tags if none are given). Use `--completed` or `--all` for bulk deletion.
     """
 
-    if sum([bool(tag), finished, all]) > 1:
+    if sum([bool(tag), completed, all]) > 1:
         raise typer.BadParameter(
-            "Only one of `--tag`, `--finished`, or `--all` can be given."
+            "Only one of `--tag`, `--completed`, or `--all` can be given."
         )
 
-    from simmate.database import connect  # isort:skip
+    from simmate.database import connect  # ruff: isort: skip
     from simmate.compute import SimmateExecutor
 
-    if finished:
-        SimmateExecutor.delete_finished(confirm)
+    if completed:
+        SimmateExecutor.delete_completed(confirm)
     elif all:
         SimmateExecutor.delete_all(confirm)
     else:

@@ -1,9 +1,8 @@
-# -*- coding: utf-8 -*-
-
-import logging
 from pathlib import Path
 
 import typer
+
+from simmate.utils import logger
 
 simmate_analysis_dashboard_app = typer.Typer(rich_markup_mode="markdown")
 
@@ -14,7 +13,6 @@ def base_command():
     Commands for managing the Simmate Analysis Dashboard, a Streamlit-based
     interface for data visualization and analysis.
     """
-    pass
 
 
 @simmate_analysis_dashboard_app.command()
@@ -45,8 +43,7 @@ def start(
     #   https://docs.streamlit.io/library/advanced-features/configuration
     #   https://docs.streamlit.io/library/advanced-features/theming
     extra_config = (
-        '--theme.backgroundColor="#fafbfe" '
-        '--theme.primaryColor="#0072ce" '
+        '--theme.backgroundColor="#fafbfe" --theme.primaryColor="#0072ce" '
         # '--server.maxUploadSize=500'
     )
     if port != 8501:
@@ -54,8 +51,9 @@ def start(
     if address:
         extra_config += f"--server.address={address} "  # 0.0.0.0 for prod
 
-    logging.info("Setting up local test server...")
+    logger.info("Setting up local test server...")
     subprocess.run(
         f"streamlit run {server_file} {extra_config}",
         shell=True,
+        check=False,
     )

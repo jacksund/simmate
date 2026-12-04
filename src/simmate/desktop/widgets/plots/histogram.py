@@ -4,7 +4,7 @@ import polars
 
 from simmate.desktop.widgets.plots.bars import AGGREGATES, STACKING, HistogramPlot
 from simmate.desktop.widgets.plots.base import PlotPanel
-from simmate.desktop.widgets.plots.columns import DATE, NUMBER
+from simmate.desktop.widgets.plots.columns import DATE, NUMBER, DataColumns
 
 
 class HistogramPanel(PlotPanel):
@@ -19,7 +19,9 @@ class HistogramPanel(PlotPanel):
     description = "How one column's values are spread out, in bins"
 
     def __init__(
-        self, df: polars.DataFrame, svg_of: Callable[[int], bytes] | None = None
+        self,
+        df: polars.DataFrame | DataColumns,
+        svg_of: Callable[[int], bytes] | None = None,
     ):
         super().__init__(df, svg_of)
         self.column_setting("column", "Column", (NUMBER, DATE), default="MolWt")
@@ -133,14 +135,3 @@ class HistogramPanel(PlotPanel):
         rows = set(self.histogram.rows_in_bin(bin))
         if self.value("bin_hover"):
             self.rows_hovered.emit(rows)
-        key = self.value("column")
-        low, high = self.histogram.bin_range(bin)
-        if self.histogram.cumulative:
-            low = self.histogram.edges[0]
-        text = (
-            f"{key} {self.columns.format(key, low)} to "
-            f"{self.columns.format(key, high)}: {len(rows)} compound(s)"
-        )
-        if self.value("aggregate") != "Count" or self.histogram.percent:
-            text += f", {self._height_label().lower()} {self.histogram.passing_heights[bin]:.4g}"
-        self.status.emit(text)

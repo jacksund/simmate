@@ -1,6 +1,3 @@
-# -*- coding: utf-8 -*-
-
-import logging
 from pathlib import Path
 
 from simmate.apps.evolution.models.variable_nsites_composition import (
@@ -10,6 +7,7 @@ from simmate.apps.evolution.workflows.fixed_composition import (
     StructurePrediction__Toolkit__FixedComposition,
 )
 from simmate.toolkit import Composition
+from simmate.utils import logger
 from simmate.workflows import Workflow
 
 
@@ -23,6 +21,7 @@ class StructurePrediction__Toolkit__VariableNsitesComposition(Workflow):
 
     description_doc_short = "variable number of sites (e.g. Ca2N through Ca8N4)"
 
+    use_database = True
     database_table = VariableNsitesCompositionSearch
 
     fixed_comp_workflow = StructurePrediction__Toolkit__FixedComposition
@@ -36,7 +35,7 @@ class StructurePrediction__Toolkit__VariableNsitesComposition(Workflow):
         **kwargs,  # passed to fixed_comp_workflow
     ):
         # Start by submitting the singleshot sources for each factor size.
-        logging.warning("Single-shot sources are not implemented yet")
+        logger.warning("Single-shot sources are not implemented yet")
 
         # Now we are going to cycle through factor sizes, starting at the lowest
         # and working our way up. We do this because:
@@ -62,10 +61,9 @@ class StructurePrediction__Toolkit__VariableNsitesComposition(Workflow):
             # just remove the started_at kwarg here, but this could also be fixed
             # by changing to fixed_composition_kwargs = {} or by adding a check
             # for this to the Workflow class itself.
-            if "started_at" in kwargs.keys():
-                del kwargs["started_at"]
+            kwargs.pop("started_at", None)
 
-            # logging.info(f"Beginning composition {composition_current}")
+            # logger.info(f"Beginning composition {composition_current}")
             cls.fixed_comp_workflow.run(
                 composition=composition_current,
                 # we keep the same base directory as we don't mind files overwriting
@@ -77,4 +75,4 @@ class StructurePrediction__Toolkit__VariableNsitesComposition(Workflow):
                 **kwargs,
             )
 
-            # logging.info(f"Completed composition {composition_current}")
+            # logger.info(f"Completed composition {composition_current}")
