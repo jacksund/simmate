@@ -26,7 +26,7 @@ dependencies = [
     "polars>=1.41.2,<2.0.0",
     "openpyxl>=3.1.0,<4.0.0",  # reading .xlsx uploads with pandas
     "django>=5.2.11,<6.0.0",
-    "typer>=0.24.1,<0.25.0",
+    "typer>=0.24.1,<0.28.0",
     "psycopg2-binary>=2.9.11,<3.0.0",
     "boto3>=1.42.77,<2.0.0",
     # Vector dbs
