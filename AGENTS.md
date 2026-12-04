@@ -80,6 +80,7 @@ Apps follow a consistent (though optional) layout depending on their purpose (si
 - **`client.py`**: API clients for external services (e.g., Materials Project, PubChem).
 - **`datastores/`**: `Datastore` subclasses for very large datasets (see Datastores below).
 - **`schedules.py`**: Periodic tasks (used by `simmate compute scheduler start`).
+- **`ai/`**: LLM-backed tools for the app (e.g. parsing free text into form inputs), built on the shared llm from `simmate.apps.chatbot`.
 
 ## Toolkit Details (`src/simmate/toolkit/`)
 
@@ -112,7 +113,7 @@ For datasets too large for ORM queries (millions of rows, e.g. ChEMBL or Chemspa
     - `DatabaseTable`: Base model with `from_toolkit()` support, plus `ArchiveMixin` for loading and exporting data archives. (`to_toolkit()` lives on `SearchResults` and on mixins like `Structure`.)
     - `Calculation`: Extends `DatabaseTable` with job metadata (`run_id`, `status`).
     - `Structure` (mixin): Adds `to_toolkit()` and stores core structure data (lattice, sites).
-- **Model Conventions:** Declare fields with `table_column` (`from simmate.database.core import DatabaseTable, table_column`), e.g. `table_column.CharField(...)` instead of `models.CharField`. Put a docstring directly under each field; `get_column_docs()` and `show_table_docs()` read these as column descriptions.
+- **Model Conventions:** Declare fields with `table_column` (`from simmate.database.core import DatabaseTable, table_column`), e.g. `table_column.CharField(...)` instead of `models.CharField`. Put a docstring directly under each field; `get_column_docs()` and `show_table_docs()` read these as column descriptions. `DatabaseTable.table_label` title-cases the class name for display (e.g. "Work Item"); when that reads poorly (acronyms, abbreviations, awkward wording), set `Meta.verbose_name` in Title Case (e.g. `"COD Structure"`), which is shown as written. Tables with integer IDs can set a static `id_prefix` (e.g. `"L"`) to get a human-readable `display_id` (`L-123`, shown in the web UI) and `get_by_display_id()`. Single-letter prefixes are reserved for the inventory management app (`B`, `C`, `L`, `U`), so other apps should use longer ones; avoid 3-4 consonant prefixes, which look like Substance or Mixture IDs.
 
 ## Website Architecture (`src/simmate/website/`)
 
@@ -120,7 +121,7 @@ The web interface is built with Django and HTMX.
 
 - **`server/`**: The root Django project's URLs, views, and ASGI/WSGI entry points. (Django settings live in `config/django/settings.py`.)
 - **`core/`**: Shared components, templates, static files, and base models for the UI.
-- **`data_explorer/`**: App for searching and exploring database tables.
+- **`data_explorer/`**: App for searching and exploring database tables. Per-table write access is set by overriding `TableComponent.has_permission()` (checked on mount); hide buttons with the `{% user_can %}` template tag. Entry pages build their tab bar with `data_explorer/for_view/tab_link.html` (count badges) and put `data_explorer/for_view/update_button.html` at the bar's right end.
 - **`workflow_explorer/`**: App for submitting workflows and viewing results/analytics.
 - **`compute_management/`**: Compute dashboard, WorkItem/Worker tables, and routes for the worker REST API (served at `/apps/compute/`; views live in `compute/api/`).
 - **`htmx/`**: Base classes and utilities for HTMX-based components.

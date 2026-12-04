@@ -1,3 +1,6 @@
+from .create import CreateMixin
+
+
 class UpdateMixin:
     # for form_mode "update"
 
@@ -88,4 +91,6 @@ class UpdateMixin:
         self.table_entry_to_many_data = to_many_data
 
     def save_to_db_for_update(self):
-        self.save_to_db_for_create()  # default is to repeat create method
+        # This uses the default save of CreateMixin, rather than any override
+        # of `save_to_db_for_create` (e.g. one that also makes related rows)
+        CreateMixin.save_to_db_for_create(self)

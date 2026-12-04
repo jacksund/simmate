@@ -1,0 +1,60 @@
+{# The sponsors of new requests (see `SponsorInput`), with one row per project #}
+<p class="text-muted small mb-2">{{ help_text }}</p>
+{% with rows=component.sponsor_rows %}
+    {% if rows %}
+        <div class="table-responsive">
+            <table class="table table-sm align-middle mb-1">
+                <thead>
+                    <tr>
+                        <th style="min-width: 220px">Project</th>
+                        <th style="min-width: 120px">Percent</th>
+                        <th style="min-width: 140px">Max Cost (USD)</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in rows %}
+                        <tr>
+                            <td>
+                                <select class="form-select form-select-sm" name="sponsor_project_ids">
+                                    <option value="">--</option>
+                                    {% for project_id, project_name in component.sponsor_project_options %}
+                                        <option value="{{ project_id }}"
+                                                {% if project_id|stringformat:"s" == row.project_id %}selected{% endif %}>
+                                            {{ project_name }}
+                                        </option>
+                                    {% endfor %}
+                                </select>
+                            </td>
+                            <td>
+                                <div class="input-group input-group-sm">
+                                    <input class="form-control"
+                                           type="number"
+                                           step="any"
+                                           min="0"
+                                           max="100"
+                                           name="sponsor_percents"
+                                           value="{{ row.percent }}">
+                                    <span class="input-group-text">%</span>
+                                </div>
+                            </td>
+                            <td>
+                                <input class="form-control form-control-sm"
+                                       type="number"
+                                       step="any"
+                                       min="0"
+                                       name="sponsor_max_costs"
+                                       value="{{ row.max_cost }}"
+                                       placeholder="No limit">
+                            </td>
+                            <td>
+                                {% htmx_button method_name="remove_sponsor" icon="trash" theme="outline-danger" small=True show_label=False grouped=True index=forloop.counter0 %}
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    {% endif %}
+{% endwith %}
+{% htmx_button method_name="add_sponsor" label="Add Sponsor" icon="plus-circle" theme="outline-primary" small=True %}

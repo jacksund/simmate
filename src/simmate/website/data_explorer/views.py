@@ -1,4 +1,4 @@
-from django.http import HttpResponse
+from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, render
 
 from simmate.apps.rdkit.models import Molecule
@@ -47,10 +47,12 @@ def get_table_safe(table_name: str) -> DatabaseTable:
 
 def get_table_entry_safe(table_name: str, table_entry_id: str | int) -> DatabaseTable:
     """
-    Grabs the relevant table entry using the request using the pk/id
+    Grabs the relevant table entry using the request using the pk/id. This
+    uses the table's `get_web_queryset`, so its related rows and annotations
+    are loaded (and rows hidden from the UI give a 404).
     """
     table = get_table_safe(table_name)
-    return get_object_or_404(table, pk=table_entry_id)
+    return get_object_or_404(table.get_web_queryset(), pk=table_entry_id)
 
 
 # -----------------------------------------------------------------------------
@@ -177,6 +179,12 @@ def table_entry(request, table_name, table_entry_id):
 
     # move to proper view function based on requested format
     view_format = request.GET.get("format", "html")  # default is html
+
+    # file downloads can come from a linked object (e.g. a substance's molecule)
+    if view_format not in ("html", "json"):
+        table_entry = component_class.get_download_entry(table_entry, view_format)
+        if table_entry is None:
+            raise Http404(f"No '{view_format}' download is available for this entry.")
 
     if view_format == "html":
         context = {

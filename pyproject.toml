@@ -24,6 +24,7 @@ dependencies = [
     "numba>=0.64.0",
     "pandas>=2.0.0,<4.0.0",
     "polars>=1.41.2,<2.0.0",
+    "openpyxl>=3.1.0,<4.0.0",  # reading .xlsx uploads with pandas
     "django>=5.2.11,<6.0.0",
     "typer>=0.24.1,<0.25.0",
     "psycopg2-binary>=2.9.11,<3.0.0",
@@ -61,6 +62,7 @@ dependencies = [
     "cachetools>=7.0.1,<8.0.0",
     "umap-learn>=0.5.5,<0.6.0",
     "pyarrow>=7.0.0",
+    "psutil>=7.0.0,<8.0.0",
 ]
 
 [project.optional-dependencies]
@@ -82,7 +84,6 @@ dev = [
     "pyinstaller>=6.22.3",
 ]
 desktop = [
-    "psutil>=7.0.0",
     "pyopengl>=3.1.10",
     "pyqtgraph>=0.14.0",
     "pyside6>=6.11.2",

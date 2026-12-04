@@ -15,7 +15,7 @@ class TagComponent(TableComponent, ProjectInput):
         "update": "project_management/tag/form.html",
     }
 
-    display_name = "Tags, Labels, & Categories"
+    display_name = "Tags"
     description_short = (
         "Customizable labels that help with organizing project items like "
         "hypotheses, targets, and orders. Tags allow for flexible "
@@ -30,6 +30,20 @@ class TagComponent(TableComponent, ProjectInput):
         "create",
         "update",
     ]
+
+    @classmethod
+    def has_permission(cls, user, component_type, table_entry=None) -> bool:
+        # anyone can view & search, admins can create, and admins or the
+        # leaders of a project-specific tag's project can edit it
+        if component_type in ["dashboard", "entries", "entry", "report", "search"]:
+            return True
+        if not user or not user.is_authenticated:
+            return False
+        if user.is_staff:
+            return True
+        if component_type == "update" and table_entry.project_id:
+            return table_entry.project.leaders.filter(pk=user.pk).exists()
+        return False
 
     # -------------------------------------------------------------------------
 
