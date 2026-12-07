@@ -20,11 +20,12 @@ from simmate.apps.lab_automation.devices import StirringHotPlate
 # stirrer_pins: (forward, backward)
 # heater_pin: SSR control pin
 plate = StirringHotPlate(
-    stirrer_pins=(17, 27),
-    heater_pin=22,
+    "Hotplate 1",
+    stirrer_pins=(23, 24),
+    heater_pin=16,
 )
 
-# Set the target stirrer speed (0.0 to 1.0)
+# Set the target stirrer speed (-1.0 to 1.0, where negative spins backward)
 plate.set_stir_speed(0.5)
 
 # Set the target temperature in Celsius
@@ -51,13 +52,24 @@ it never needs access to the database itself.
 
 **1. Point the Pi at your server.** Install simmate with the `lab_automation`
 extra, then add your server and API key (found on your **Profile** page) to
-`~/simmate/settings.yaml` on the Pi:
+`~/simmate/settings.yaml` on the Pi. Save each hot plate's wiring there too,
+keyed by its name, so you don't have to give the pins every time:
 
 ```yaml
 client:
   host: https://simmate.example.com
   api_key: your-api-key
+
+lab_automation:
+  hotplates:
+    Hotplate 1:
+      stirrer_pins: [23, 24]  # forward, backward
+      heater_pin: 16
+      temp_sensor_id: 28-0123456789ab  # optional (defaults to the first probe found)
 ```
+
+One Pi can run several hot plates (each with its own `simmate-lab hotplate start`)
+by listing each one under `hotplates`.
 
 !!! note
     Only staff users can run devices for now.
@@ -66,12 +78,11 @@ client:
 server the first time a name is used:
 
 ```bash
-simmate-lab hotplate start "Hotplate 1" \
-    --stirrer-pins 23 24 \
-    --heater-pin 16 \
-    --temperature 60 \
-    --stir-speed 0.5
+simmate-lab hotplate start "Hotplate 1" --temperature 60 --stir-speed 0.5
 ```
+
+The wiring can also be given here (`--stirrer-pins 23 24 --heater-pin 16
+--temp-sensor-id ...`), which overrides what is in your settings.
 
 This runs until it is stopped (or for `--total-time` seconds). Every 5 seconds
 (`--sync-interval`) the hot plate saves a reading and checks the server for its
@@ -121,6 +132,6 @@ use `ctrl+c` on the Pi.
 From Python, `simmate-lab hotplate start` is the same as:
 
 ```python
-plate = StirringHotPlate(stirrer_pins=(23, 24), heater_pin=16)
-plate.start(name="Hotplate 1", temperature=60, stir_speed=0.5)
+plate = StirringHotPlate("Hotplate 1")  # wiring from your settings
+plate.start(temperature=60, stir_speed=0.5)
 ```

@@ -15,19 +15,19 @@ def hotplate():
 def start(
     name: str = typer.Argument(
         ...,
-        help="The unique name of the hot plate (e.g. 'Hotplate 1'). It is created on the server if it is new.",
+        help="The unique name of the hot plate (e.g. 'Hotplate 1'). It is created on the server if it is new. Its wiring is read from `lab_automation.hotplates` in your settings, unless given with the options below.",
     ),
     stirrer_pins: tuple[int, int] = typer.Option(
-        ...,
-        help="The GPIO pins for the stirrer motor, given as FORWARD BACKWARD.",
+        None,
+        help="The GPIO pins for the stirrer motor, given as FORWARD BACKWARD. Defaults to this hot plate's `stirrer_pins` under `lab_automation.hotplates` in your settings.",
     ),
     heater_pin: int = typer.Option(
-        ...,
-        help="The GPIO pin that switches the heater's solid state relay (SSR).",
+        None,
+        help="The GPIO pin that switches the heater's solid state relay (SSR). Defaults to this hot plate's `heater_pin` under `lab_automation.hotplates` in your settings.",
     ),
     temp_sensor_id: str = typer.Option(
         None,
-        help="The ID of the DS18B20 temperature probe. Defaults to the first one found.",
+        help="The ID of the DS18B20 temperature probe. Defaults to this hot plate's `temp_sensor_id` under `lab_automation.hotplates` in your settings, or else the first probe found.",
     ),
     temperature: float = typer.Option(
         None,
@@ -61,16 +61,26 @@ def start(
     Readings are sent to the server, and changes to the hot plate's targets
     on the server are applied at the next sync (unless --no-remote-control
     is given). With --offline, no server is used.
+
+    The wiring can be saved in your settings so that only the name is needed:
+
+    ```yaml
+    lab_automation:
+      hotplates:
+        Hotplate 1:
+          stirrer_pins: [23, 24]
+          heater_pin: 16
+    ```
     """
     from simmate.apps.lab_automation.devices import StirringHotPlate
 
     plate = StirringHotPlate(
+        name=name,
         stirrer_pins=stirrer_pins,
         heater_pin=heater_pin,
         temp_sensor_id=temp_sensor_id,
     )
     plate.start(
-        name=name,
         temperature=temperature,
         stir_speed=stir_speed,
         total_time=total_time,

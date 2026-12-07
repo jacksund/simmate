@@ -408,6 +408,12 @@ class SimmateSettings:
                     "api_key": None,
                 },
             },
+            "lab_automation": {
+                # The wiring of each hot plate run from this computer, keyed by
+                # its name (e.g. "Hotplate 1"). For example:
+                #   {"Hotplate 1": {"stirrer_pins": [23, 24], "heater_pin": 16}}
+                "hotplates": {},
+            },
             "materials_project": {
                 "api_key": None,
             },

@@ -28,6 +28,7 @@ class StirringHotPlate:
 
     # Initialize with GPIO pins
     plate = StirringHotPlate(
+        "Hotplate 1",
         stirrer_pins=(23, 24),
         heater_pin=16,
     )
@@ -45,32 +46,81 @@ class StirringHotPlate:
         plate.stop()
     ```
 
+    The wiring can also be saved in your simmate settings (keyed by the hot
+    plate's name), so only the name is needed:
+    ```yaml
+    lab_automation:
+      hotplates:
+        Hotplate 1:
+          stirrer_pins: [23, 24]
+          heater_pin: 16
+    ```
+
     Or let the hot plate run its own control loop with `start`, which reports
     to a Simmate server so its readings show up in the web UI (unless
     `offline=True`). This is what `simmate-lab hotplate start` calls:
     ```python
-    plate.start(name="Hotplate 1", temperature=50.0, stir_speed=0.5)
+    plate = StirringHotPlate("Hotplate 1")  # wiring from settings
+    plate.start(temperature=50.0, stir_speed=0.5)
     ```
     """
 
     def __init__(
         self,
-        stirrer_pins: tuple[int, int],
-        heater_pin: int,
+        name: str,
+        stirrer_pins: tuple[int, int] = None,
+        heater_pin: int = None,
         temp_sensor_id: str = None,
         temp_controller: Controller = None,
     ):
         """
         Initialize the stirring hot plate.
 
+        Any wiring that isn't given (stirrer_pins, heater_pin, temp_sensor_id)
+        is read from this hot plate's entry under `lab_automation.hotplates`
+        in your simmate settings.
+
         Args:
+            name: The unique name of the hot plate (e.g. "Hotplate 1"). This
+                is its name on the Simmate server and its key in your settings.
             stirrer_pins: A tuple of (forward_pin, backward_pin) for the motor.
             heater_pin: The GPIO pin controlling the SSR for the heater.
-            temp_sensor_id: The unique ID of the DS18B20 sensor. If None,
-                it auto-finds the first available sensor.
+            temp_sensor_id: The unique ID of the DS18B20 sensor. If None (and
+                not in your settings), it auto-finds the first available sensor.
             temp_controller: The controller to use for the heater. If None,
                 it defaults to a TimeProportional controller.
         """
+        # Fill in any missing wiring from the settings file. For example:
+        #   lab_automation:
+        #     hotplates:
+        #       Hotplate 1:
+        #         stirrer_pins: [23, 24]
+        #         heater_pin: 16
+        #         temp_sensor_id: 28-0123456789ab
+        # (`is None` checks are used because GPIO pin 0 is valid)
+        config = settings.lab_automation.hotplates.get(name, {})
+        unknown_keys = set(config) - {"stirrer_pins", "heater_pin", "temp_sensor_id"}
+        if unknown_keys:
+            raise ValueError(
+                f"Unknown settings for '{name}' under `lab_automation.hotplates` "
+                f"in {settings.settings_file}: {sorted(unknown_keys)}. The "
+                "allowed keys are stirrer_pins, heater_pin, and temp_sensor_id."
+            )
+        if stirrer_pins is None:
+            stirrer_pins = config.get("stirrer_pins")
+        if heater_pin is None:
+            heater_pin = config.get("heater_pin")
+        if temp_sensor_id is None:
+            temp_sensor_id = config.get("temp_sensor_id")
+        if stirrer_pins is None or heater_pin is None:
+            raise ValueError(
+                f"Missing wiring for '{name}' (stirrer_pins={stirrer_pins}, "
+                f"heater_pin={heater_pin}). Give both directly (e.g. "
+                "`--stirrer-pins 23 24 --heater-pin 16`) or add them to this hot "
+                f"plate under `lab_automation.hotplates` in {settings.settings_file}."
+            )
+
+        self.name = name
         self.stirrer_pins = stirrer_pins
         self.heater_pin = heater_pin
         self.stirrer = Motor(*stirrer_pins)
@@ -164,7 +214,6 @@ class StirringHotPlate:
 
     def start(
         self,
-        name: str,
         temperature: float = None,
         stir_speed: float = 0,
         total_time: float = None,
@@ -192,9 +241,10 @@ class StirringHotPlate:
         With `offline=True`, nothing is sent to the server (and no server is
         needed). Either way, the temperature is logged every 10 seconds.
 
+        The hot plate is found on the server by its `name`, and it is created
+        there if it is new.
+
         Args:
-            name: The unique name of the device on the server (e.g.
-                "Hotplate 1"). It is created on the server if it is new.
             temperature: The starting target temperature in Celsius. None
                 keeps the heater off.
             stir_speed: The starting stirrer speed (between -1.0 and 1.0).
@@ -224,7 +274,7 @@ class StirringHotPlate:
             response = session.post(
                 f"{server_url}/apps/lab_automation/stirring_hot_plates/start/",
                 json=dict(
-                    name=name,
+                    name=self.name,
                     stirrer_pins=list(self.stirrer_pins),
                     heater_pin=self.heater_pin,
                     temp_sensor_id=self.temp_sensor.device_id,
@@ -244,20 +294,20 @@ class StirringHotPlate:
                 )
             if not response.ok:
                 raise RuntimeError(
-                    f"Failed to start '{name}' on {server_url} "
+                    f"Failed to start '{self.name}' on {server_url} "
                     f"({response.status_code}): {response.text}"
                 )
             sync_url = (
                 f"{server_url}/apps/lab_automation/stirring_hot_plates/"
                 f"{response.json()['id']}/sync/"
             )
-            logger.info(f"Started '{name}' on {server_url}")
+            logger.info(f"Started '{self.name}' on {server_url}")
             if not remote_control:
                 logger.info(
                     "Remote control is off. Target changes on the server are ignored."
                 )
         else:
-            logger.info(f"Started '{name}' offline (nothing is sent to a server)")
+            logger.info(f"Started '{self.name}' offline (nothing is sent to a server)")
 
         self.set_temperature(temperature)
         self.set_stir_speed(stir_speed)
@@ -335,7 +385,7 @@ class StirringHotPlate:
                             f"{len(unsent_readings)} readings could not be sent "
                             "to the server."
                         )
-                logger.info(f"'{name}' finished with status '{final_status}'.")
+                logger.info(f"'{self.name}' finished with status '{final_status}'.")
 
     def _sync(
         self,

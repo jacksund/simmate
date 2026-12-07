@@ -119,6 +119,7 @@ Common app settings include:
 - **Quantum Espresso**: `quantum_espresso.default_command` and `quantum_espresso.psuedo_dir`
 - **Bader**: `bader.default_command`
 - **Materials Project**: `cas_registry.api_key` (for molecular data)
+- **Lab Automation**: `lab_automation.hotplates` (the wiring of each hot plate run from this computer, keyed by its name; see [Devices](../apps/lab_automation/devices.md))
 
 For detailed information on how to configure a specific app, please refer to the **[Apps tab](../apps/overview.md)**. Each app page includes a "Configuration" section with the relevant settings.
 
