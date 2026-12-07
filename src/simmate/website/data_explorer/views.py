@@ -75,6 +75,7 @@ def home(request):
     section_icons = {
         "Project Management": "bi-clipboard2-data",
         "Inventory Management": "bi-flask",
+        "Lab Automation": "bi-robot",
         "Crystalline Catalogs": "bi-gem",
         "Molecular Catalogs": "bi-nut",
         "Workflow Results": "bi-diagram-3",

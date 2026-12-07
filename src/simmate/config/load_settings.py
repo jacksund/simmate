@@ -235,6 +235,10 @@ class SimmateSettings:
                         "simmate.apps.inventory_management.components.InventoryRequestListComponent",
                         "simmate.apps.inventory_management.components.StorageLocationComponent",
                     ],
+                    "Lab Automation": [
+                        "simmate.apps.lab_automation.components.StirringHotPlateComponent",
+                        "simmate.apps.lab_automation.components.StirringHotPlateReadingComponent",
+                    ],
                     "Crystalline Catalogs": [
                         "simmate.apps.aflow.components.AflowPrototypeComponent",
                         "simmate.apps.aflow.components.AflowStructureComponent",

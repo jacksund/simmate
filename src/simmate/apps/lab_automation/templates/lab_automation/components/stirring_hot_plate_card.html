@@ -1,0 +1,82 @@
+{% extends "htmx/form_base.html" %}
+{% block form %}
+    <div class="row g-3">
+        <div class="col-lg-4">
+            <div class="p-3 h-100">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <a href="{% url 'data_explorer:table-entry' 'StirringHotPlate' hot_plate.id %}"
+                       class="fw-semibold text-body text-decoration-none">
+                        <i class="bi bi-thermometer-high text-danger me-1"></i>{{ hot_plate.name }}
+                    </a>
+                    {% include "lab_automation/device_status.html" with device=hot_plate %}
+                </div>
+                <dl class="row small mb-0">
+                    <dt class="col-5 text-muted fw-normal">Target temp</dt>
+                    <dd class="col-7">
+                        {% if hot_plate.target_temperature is not None %}
+                            {{ hot_plate.target_temperature|floatformat:"-1" }} °C
+                        {% else %}
+                            Heater off
+                        {% endif %}
+                    </dd>
+                    <dt class="col-5 text-muted fw-normal">Target stir</dt>
+                    <dd class="col-7">
+                        {{ target_stir_speed|floatformat:"0" }} %
+                    </dd>
+                    <dt class="col-5 text-muted fw-normal">Remote control</dt>
+                    <dd class="col-7">
+                        {% if hot_plate.remote_control %}
+                            On
+                        {% else %}
+                            <i class="bi bi-lock me-1"></i>Off (targets set on the device)
+                        {% endif %}
+                    </dd>
+                    <dt class="col-5 text-muted fw-normal">Computer</dt>
+                    <dd class="col-7">
+                        {{ hot_plate.computer_system|default:"--" }}
+                    </dd>
+                    <dt class="col-5 text-muted fw-normal">Owner</dt>
+                    <dd class="col-7">
+                        {{ hot_plate.owner.username|default:"--" }}
+                    </dd>
+                    <dt class="col-5 text-muted fw-normal">Last seen</dt>
+                    <dd class="col-7 mb-0">
+                        {{ hot_plate.updated_at|timesince }} ago
+                    </dd>
+                </dl>
+            </div>
+        </div>
+        <div class="col-md-6 col-lg-4">
+            <div class="d-flex align-items-center justify-content-between mb-2">
+                <span class="text-muted small fw-semibold text-uppercase">
+                    <i class="bi bi-thermometer-high me-1" style="color: #dc3545"></i>Temperature
+                </span>
+            </div>
+            <div class="d-flex align-items-baseline gap-1">
+                <span class="fs-2 fw-bold text-body lh-1">{{ current_temperature|floatformat:"1"|default:"--" }}</span>
+                <span class="text-muted">°C</span>
+            </div>
+            {% if current_temperature is not None %}
+                {% htmx_plotly_figure temperature_figure show_modebar=False %}
+            {% else %}
+                <div class="text-center text-muted small py-5">No readings in the last hour</div>
+            {% endif %}
+        </div>
+        <div class="col-md-6 col-lg-4">
+            <div class="d-flex align-items-center justify-content-between mb-2">
+                <span class="text-muted small fw-semibold text-uppercase">
+                    <i class="bi bi-arrow-repeat me-1" style="color: #6f42c1"></i>Stir Speed
+                </span>
+            </div>
+            <div class="d-flex align-items-baseline gap-1">
+                <span class="fs-2 fw-bold text-body lh-1">{{ current_stir_speed|floatformat:"0"|default:"--" }}</span>
+                <span class="text-muted">%</span>
+            </div>
+            {% if current_stir_speed is not None %}
+                {% htmx_plotly_figure stir_speed_figure show_modebar=False %}
+            {% else %}
+                <div class="text-center text-muted small py-5">No readings in the last hour</div>
+            {% endif %}
+        </div>
+    </div>
+{% endblock %}

@@ -2,9 +2,10 @@ from .dashboard import LabDashboardComponent
 from .sensors import (
     AirQualityComponent,
     AmbientTempComponent,
-    Hotplate2StirComponent,
-    Hotplate2TempComponent,
-    HotplateStirComponent,
-    HotplateTempComponent,
     HumidityComponent,
+)
+from .stirring_hot_plate import (
+    StirringHotPlateCardComponent,
+    StirringHotPlateComponent,
+    StirringHotPlateReadingComponent,
 )

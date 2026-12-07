@@ -1,25 +1,22 @@
 import pytest
+from django.utils import timezone
 
 from simmate.apps.lab_automation.components import (
     AirQualityComponent,
     AmbientTempComponent,
-    Hotplate2StirComponent,
-    Hotplate2TempComponent,
-    HotplateStirComponent,
-    HotplateTempComponent,
     HumidityComponent,
     LabDashboardComponent,
 )
 from simmate.apps.lab_automation.components.dashboard import TASKS
+from simmate.apps.lab_automation.models import (
+    StirringHotPlate,
+    StirringHotPlateReading,
+)
 
 SENSORS = [
     AmbientTempComponent,
     HumidityComponent,
     AirQualityComponent,
-    HotplateTempComponent,
-    HotplateStirComponent,
-    Hotplate2TempComponent,
-    Hotplate2StirComponent,
 ]
 
 
@@ -42,16 +39,32 @@ def test_sensor(sensor):
 
 
 def test_sensor_histories_are_separate():
-    assert HotplateTempComponent.history_y is not Hotplate2TempComponent.history_y
+    assert AmbientTempComponent.history_y is not HumidityComponent.history_y
 
 
 @pytest.mark.django_db
 def test_dashboard_page(client):
+    hot_plate = StirringHotPlate.objects.create(
+        name="Test Hotplate",
+        status="Running",
+        target_temperature=60,
+        target_stir_speed=0.5,
+    )
+    for temperature in [25, 30]:
+        StirringHotPlateReading.objects.create(
+            hot_plate=hot_plate,
+            timestamp=timezone.now(),
+            temperature=temperature,
+            target_temperature=60,
+            stir_speed=0.5,
+            heater_duty=1,
+        )
+
     response = client.get("/apps/lab_automation/")
     assert response.status_code == 200
     content = response.content.decode()
     assert "Lab Automation" in content
     assert "Task Board" in content
     assert "People and robots working in the lab" in content
-    assert "Hotplate 2" in content
+    assert "Test Hotplate" in content
     assert "Ambient Temp" in content

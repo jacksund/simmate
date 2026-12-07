@@ -1,0 +1,10 @@
+{# Status badge for a lab device -- expects `device` #}
+{% if device.is_online %}
+    {% status_badge "Running" "success" icon="bi-play-circle" %}
+{% elif device.status == "Running" %}
+    {% status_badge "Offline" "warning" icon="bi-wifi-off" %}
+{% elif device.status == "Failed" %}
+    {% status_badge "Failed" "danger" icon="bi-x-circle" %}
+{% else %}
+    {% status_badge device.status "secondary" icon="bi-stop-circle" %}
+{% endif %}

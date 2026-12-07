@@ -41,3 +41,86 @@ finally:
     # Always stop the device when finished
     plate.stop()
 ```
+
+### Tracking with a Simmate server
+
+A hot plate can also report to a Simmate server, so its readings show up on
+the Lab Automation dashboard (`/apps/lab_automation/`) and in the data explorer.
+The device (e.g. a Raspberry Pi) talks to the server's API using an API key, so
+it never needs access to the database itself.
+
+**1. Point the Pi at your server.** Install simmate with the `lab_automation`
+extra, then add your server and API key (found on your **Profile** page) to
+`~/simmate/settings.yaml` on the Pi:
+
+```yaml
+client:
+  host: https://simmate.example.com
+  api_key: your-api-key
+```
+
+!!! note
+    Only staff users can run devices for now.
+
+**2. Start the hot plate.** Give it a unique name. The device is created on the
+server the first time a name is used:
+
+```bash
+simmate-lab hotplate start "Hotplate 1" \
+    --stirrer-pins 23 24 \
+    --heater-pin 16 \
+    --temperature 60 \
+    --stir-speed 0.5
+```
+
+This runs until it is stopped (or for `--total-time` seconds). Every 5 seconds
+(`--sync-interval`) the hot plate saves a reading and checks the server for its
+current targets. If a target is left out, the heater stays off and the stirrer
+stays still.
+
+To run the hot plate without a server (e.g. for testing the wiring), add
+`--offline`. Nothing is recorded, but the temperature is still logged every 10
+seconds.
+
+**3. Change targets or stop it.** Changes to the hot plate's `target_temperature`
+or `target_stir_speed` on the server are picked up at the next sync. To stop it
+from any computer:
+
+```bash
+simmate-lab hotplate stop "Hotplate 1"
+```
+
+Pressing `ctrl+c` (or a `SIGTERM`, e.g. from systemd) on the Pi also stops it.
+Either way, the heater and stirrer are turned off first.
+
+To make sure nobody changes the targets from the server, add
+`--no-remote-control` when starting. The hot plate then keeps the targets it was
+started with, and the server's targets are overwritten with the hot plate's at
+every sync. It is still tracked as usual, and it can still be stopped from the
+server.
+
+#### What gets recorded
+
+Each device has a row in the **Stirring Hot Plates** table with its wiring,
+targets, owner, and status. Its `updated_at` is its heartbeat, so a device that
+is still marked as running but hasn't synced in over a minute shows as
+**Offline**.
+
+Readings go to the **Stirring Hot Plate Readings** table. Each one has the
+temperature, target temperature, stir speed, and heater duty (the fraction of
+time the heater was on since the previous reading). Readings can be downloaded
+from the data explorer with `?format=csv`.
+
+#### When the server can't be reached
+
+The hot plate keeps running on its current targets and holds on to its
+readings. Once it reconnects, it sends them all with their original
+timestamps. While it is offline, it can't be stopped through the server, so
+use `ctrl+c` on the Pi.
+
+From Python, `simmate-lab hotplate start` is the same as:
+
+```python
+plate = StirringHotPlate(stirrer_pins=(23, 24), heater_pin=16)
+plate.start(name="Hotplate 1", temperature=60, stir_speed=0.5)
+```

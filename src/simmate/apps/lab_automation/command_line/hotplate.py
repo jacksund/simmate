@@ -1,0 +1,116 @@
+import typer
+
+hotplate_app = typer.Typer(rich_markup_mode="markdown")
+
+
+@hotplate_app.callback(no_args_is_help=True)
+def hotplate():
+    """
+    Commands for running a stirring hot plate and tracking it on a Simmate
+    server (set by `client.host` and `client.api_key` in your settings).
+    """
+
+
+@hotplate_app.command()
+def start(
+    name: str = typer.Argument(
+        ...,
+        help="The unique name of the hot plate (e.g. 'Hotplate 1'). It is created on the server if it is new.",
+    ),
+    stirrer_pins: tuple[int, int] = typer.Option(
+        ...,
+        help="The GPIO pins for the stirrer motor, given as FORWARD BACKWARD.",
+    ),
+    heater_pin: int = typer.Option(
+        ...,
+        help="The GPIO pin that switches the heater's solid state relay (SSR).",
+    ),
+    temp_sensor_id: str = typer.Option(
+        None,
+        help="The ID of the DS18B20 temperature probe. Defaults to the first one found.",
+    ),
+    temperature: float = typer.Option(
+        None,
+        help="The starting target temperature (°C). If not given, the heater stays off.",
+    ),
+    stir_speed: float = typer.Option(
+        0,
+        help="The starting stirrer speed, from -1 (full backward) to 1 (full forward).",
+    ),
+    total_time: float = typer.Option(
+        None,
+        help="Seconds to run before stopping. If not given, it runs until it is stopped.",
+    ),
+    offline: bool = typer.Option(
+        False,
+        help="Run without a Simmate server. Nothing is recorded, but the temperature is still logged every 10 seconds.",
+    ),
+    sync_interval: float = typer.Option(
+        5,
+        help="Seconds between each sync with the server. One reading is saved per sync. Not used with --offline.",
+    ),
+    remote_control: bool = typer.Option(
+        True,
+        help="Whether to apply target changes made on the server. With --no-remote-control, the targets can only be set here (the server can still stop the hot plate). Not used with --offline.",
+    ),
+):
+    """
+    Runs a stirring hot plate on this computer (e.g. a Raspberry Pi) until it
+    is stopped (ctrl+c, `simmate-lab hotplate stop`, or --total-time).
+
+    Readings are sent to the server, and changes to the hot plate's targets
+    on the server are applied at the next sync (unless --no-remote-control
+    is given). With --offline, no server is used.
+    """
+    from simmate.apps.lab_automation.devices import StirringHotPlate
+
+    plate = StirringHotPlate(
+        stirrer_pins=stirrer_pins,
+        heater_pin=heater_pin,
+        temp_sensor_id=temp_sensor_id,
+    )
+    plate.start(
+        name=name,
+        temperature=temperature,
+        stir_speed=stir_speed,
+        total_time=total_time,
+        offline=offline,
+        sync_interval=sync_interval,
+        remote_control=remote_control,
+    )
+
+
+@hotplate_app.command()
+def stop(
+    name: str = typer.Argument(..., help="The name of the hot plate to stop."),
+):
+    """
+    Asks a running hot plate to stop. Its heater and stirrer turn off at its
+    next sync with the server. This can be run from any computer.
+    """
+    import requests
+
+    from simmate.config import settings
+
+    server_url = settings.client.host.rstrip("/")
+    session = requests.Session()
+    if settings.client.api_key:
+        session.headers.update({"Authorization": f"Token {settings.client.api_key}"})
+
+    response = session.post(
+        f"{server_url}/apps/lab_automation/stirring_hot_plates/stop/",
+        json=dict(name=name),
+        timeout=10,
+        # unauthenticated requests are redirected to the login page
+        allow_redirects=False,
+    )
+    if response.is_redirect:
+        raise PermissionError(
+            f"Not logged in to {server_url}. Check that `client.api_key` "
+            "is set in your simmate settings."
+        )
+    if not response.ok:
+        raise RuntimeError(
+            f"Failed to stop '{name}' ({response.status_code}): {response.text}"
+        )
+    print(f"Stop requested. '{name}' will shut down at its next sync.")

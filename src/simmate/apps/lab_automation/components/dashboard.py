@@ -1,37 +1,14 @@
 from django.utils import timezone
+from django.utils.timesince import timesince
 
 from simmate.website.htmx.components import HtmxComponent
 
+from ..models import StirringHotPlate
 from .sensors import SimulatedSensorComponent
 
-# NOTE: everything below is placeholder data until real devices, agents, and
-# task scheduling are connected. The sensor readings are simulated separately
-# (see `sensors.py`).
-
-HOTPLATES = [
-    {
-        "name": "Hotplate 1",
-        "experiment": "Synthesis of YBa2Cu3O7",
-        "current_step": "Ramp to 150 °C",
-        "time_remaining": "2h 15m",
-        "owner": "John Doe",
-        "status_text": "Running",
-        "status_theme": "primary",
-        "temp_component": "hotplate-temp-component",
-        "stir_component": "hotplate-stir-component",
-    },
-    {
-        "name": "Hotplate 2",
-        "experiment": "Calcination of Sample C",
-        "current_step": "Hold at 80 °C",
-        "time_remaining": "45m",
-        "owner": "Jane Smith",
-        "status_text": "Running",
-        "status_theme": "primary",
-        "temp_component": "hotplate2-temp-component",
-        "stir_component": "hotplate2-stir-component",
-    },
-]
+# NOTE: everything below is placeholder data until agents and task scheduling
+# are connected. The lab environment readings are simulated separately (see
+# `sensors.py`). Devices (e.g. hot plates) are real and come from the database.
 
 TASK_COLUMNS = [
     # (key, title, icon, bootstrap color)
@@ -219,13 +196,6 @@ AGENTS = [
 CATALOGS = [
     # links are placeholders until these have their own tables
     {
-        "title": "Devices",
-        "description": "Hotplates, furnaces, and other connected equipment",
-        "icon": "bi-thermometer-high text-danger",
-        "count": len(HOTPLATES),
-        "url": "#",
-    },
-    {
         "title": "Sensors",
         "description": "Room and device sensors feeding live readings",
         "icon": "bi-broadcast text-info",
@@ -280,12 +250,20 @@ class LabDashboardComponent(HtmxComponent):
 
     def get_context(self):
         ctx = super().get_context()
+        hot_plates = list(StirringHotPlate.objects.order_by("name"))
+        devices_catalog = {
+            "table": "StirringHotPlate",
+            "title": "Devices",
+            "description": "Hot plates and other connected equipment",
+            "icon": "bi-thermometer-high text-danger",
+            "count": len(hot_plates),
+        }
         ctx.update(
             last_updated=timezone.now(),
             sensor_refresh_interval=SimulatedSensorComponent.refresh_interval,
-            catalogs=CATALOGS,
-            alerts=self.get_alerts(),
-            hotplates=HOTPLATES,
+            catalogs=[devices_catalog] + CATALOGS,
+            alerts=self.get_device_alerts(hot_plates) + self.get_alerts(),
+            hot_plates=hot_plates,
             task_columns=self.get_task_columns(),
             agents=self.get_agents(),
             ai_summary=AI_SUMMARY,
@@ -295,6 +273,40 @@ class LabDashboardComponent(HtmxComponent):
     # -------------------------------------------------------------------------
     # Data
     # -------------------------------------------------------------------------
+
+    @staticmethod
+    def get_device_alerts(hot_plates: list[StirringHotPlate]) -> list[dict]:
+        """
+        Flags devices that failed or stopped reporting while running.
+
+        Returns:
+            A list of dictionaries with a `level` (bootstrap color), `icon`,
+            `message`, and `owner`.
+        """
+        alerts = []
+        for hot_plate in hot_plates:
+            if hot_plate.status == "Failed":
+                alerts.append(
+                    {
+                        "level": "danger",
+                        "icon": "bi-x-octagon",
+                        "message": f"{hot_plate.name} failed and was shut off",
+                        "owner": hot_plate.computer_system,
+                    }
+                )
+            elif hot_plate.status == "Running" and not hot_plate.is_online:
+                alerts.append(
+                    {
+                        "level": "warning",
+                        "icon": "bi-wifi-off",
+                        "message": (
+                            f"{hot_plate.name} stopped reporting "
+                            f"{timesince(hot_plate.updated_at)} ago"
+                        ),
+                        "owner": hot_plate.computer_system,
+                    }
+                )
+        return alerts
 
     @staticmethod
     def get_alerts() -> list[dict]:
