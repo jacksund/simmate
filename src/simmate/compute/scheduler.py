@@ -129,7 +129,9 @@ class SimmateScheduler(Scheduler):
                         is_superuser=True,
                         is_active=True,
                         email__isnull=False,
-                    ).values_list("email", flat=True)
+                    )
+                    .exclude(email="")
+                    .values_list("email", flat=True)
                 ),  # get admin emails
             )
             email.send(fail_silently=True)
