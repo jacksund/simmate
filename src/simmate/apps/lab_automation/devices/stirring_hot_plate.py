@@ -4,7 +4,7 @@ import time
 from datetime import UTC, datetime
 
 import requests
-from gpiozero import DigitalOutputDevice, Motor
+from gpiozero import BadPinFactory, DigitalOutputDevice, Motor
 
 from simmate.apps.lab_automation.controllers import Controller, TimeProportional
 from simmate.apps.lab_automation.sensors.temperature import DS18B20
@@ -123,7 +123,15 @@ class StirringHotPlate:
         self.name = name
         self.stirrer_pins = stirrer_pins
         self.heater_pin = heater_pin
-        self.stirrer = Motor(*stirrer_pins)
+        # The first GPIO device loads gpiozero's pin backend, which fails
+        # with a vague error when none is installed (e.g. lgpio on a Pi)
+        try:
+            self.stirrer = Motor(*stirrer_pins)
+        except BadPinFactory as error:
+            raise RuntimeError(
+                "No GPIO backend found for gpiozero. On a Raspberry Pi, run "
+                "`simmate-lab setup` to install one."
+            ) from error
         self.heater = DigitalOutputDevice(heater_pin)
         self.temp_sensor = DS18B20(temp_sensor_id)
 

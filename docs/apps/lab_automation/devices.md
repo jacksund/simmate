@@ -4,6 +4,31 @@ Devices are high-level objects that combine sensors, actuators, and controllers
 into a unified interface. They are designed to simplify the control of complex
 laboratory equipment.
 
+## Raspberry Pi Setup
+
+Before running devices on a Raspberry Pi, install simmate with
+`uv sync --all-extras` and then run:
+
+```bash
+simmate-lab setup
+```
+
+This checks each of the steps below and fixes any that are missing. Some steps
+use sudo, so you may be asked for your password. It is safe to run again, so
+you can also use it to check a Pi.
+
+1. **Installs `lgpio`** with apt. `gpiozero` needs `lgpio` to control the GPIO
+   pins, and PyPI has no `lgpio` build for Python 3.13.
+2. **Lets your venv see system packages** (`include-system-site-packages = true`
+   in its `pyvenv.cfg`), so it can import the apt-installed `lgpio`. This needs
+   a venv made from the system Python. If yours isn't, the command tells you
+   how to recreate it.
+3. **Turns on 1-wire**, which DS18B20 temperature probes use.
+4. **Adds you to the `gpio` group**, so you can use the pins without sudo.
+
+If 1-wire or the `gpio` group was changed, reboot (or log out and back in) and
+run `simmate-lab setup` again to check everything.
+
 ## Stirring Hot Plate
 
 The `StirringHotPlate` class provides a single interface for managing a
@@ -50,8 +75,9 @@ the Lab Automation dashboard (`/apps/lab_automation/`) and in the data explorer.
 The device (e.g. a Raspberry Pi) talks to the server's API using an API key, so
 it never needs access to the database itself.
 
-**1. Point the Pi at your server.** Install simmate with the `lab_automation`
-extra, then add your server and API key (found on your **Profile** page) to
+**1. Point the Pi at your server.** Install simmate on the Pi and run
+`simmate-lab setup` (see [Raspberry Pi Setup](#raspberry-pi-setup)). Then add
+your server and API key (found on your **Profile** page) to
 `~/simmate/settings.yaml` on the Pi. Save each hot plate's wiring there too,
 keyed by its name, so you don't have to give the pins every time:
 
