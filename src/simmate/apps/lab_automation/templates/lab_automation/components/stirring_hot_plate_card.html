@@ -1,8 +1,9 @@
 {% extends "htmx/form_base.html" %}
 {% block form %}
+    {% include "htmx/partials/action_alert.html" %}
     <div class="row g-3">
         <div class="col-lg-4">
-            <div class="p-3 h-100">
+            <div class="p-3 h-100 d-flex flex-column">
                 <div class="d-flex justify-content-between align-items-center mb-3">
                     <a href="{% url 'data_explorer:table-entry' 'StirringHotPlate' hot_plate.id %}"
                        class="fw-semibold text-body text-decoration-none">
@@ -11,18 +12,6 @@
                     {% include "lab_automation/device_status.html" with device=hot_plate %}
                 </div>
                 <dl class="row small mb-0">
-                    <dt class="col-5 text-muted fw-normal">Target temp</dt>
-                    <dd class="col-7">
-                        {% if hot_plate.target_temperature is not None %}
-                            {{ hot_plate.target_temperature|floatformat:"-1" }} °C
-                        {% else %}
-                            Heater off
-                        {% endif %}
-                    </dd>
-                    <dt class="col-5 text-muted fw-normal">Target stir</dt>
-                    <dd class="col-7">
-                        {{ target_stir_speed|floatformat:"0" }} %
-                    </dd>
                     <dt class="col-5 text-muted fw-normal">Remote control</dt>
                     <dd class="col-7">
                         {% if hot_plate.remote_control %}
@@ -44,6 +33,39 @@
                         {{ hot_plate.updated_at|timesince }} ago
                     </dd>
                 </dl>
+                {% if can_control or can_stop %}
+                    <div class="d-flex gap-2 mt-auto pt-3">
+                        {% if can_control %}
+                            {# the sidebar is in "lab_automation/stirring_hot_plate/card.html" #}
+                            <button type="button"
+                                    class="btn btn-sm btn-outline-primary flex-fill"
+                                    data-bs-toggle="offcanvas"
+                                    data-bs-target="#stirring-hot-plate-{{ hot_plate.id }}-controls">
+                                <i class="bi bi-sliders me-1"></i>Controls
+                            </button>
+                        {% endif %}
+                        {% if can_stop %}
+                            {% if hot_plate.shutdown_flag %}
+                                <button type="button"
+                                        class="btn btn-sm btn-outline-danger flex-fill"
+                                        disabled>
+                                    <span class="spinner-border spinner-border-sm me-1"
+                                          aria-hidden="true"></span>Stopping…
+                                </button>
+                            {% else %}
+                                {# djlint:off #}
+                                <button type="button"
+                                        class="btn btn-sm btn-outline-danger flex-fill"
+                                        {% htmx_post method_name="stop" trigger="click" %}
+                                        hx-confirm="Stop {{ hot_plate.name }}? Its heater and stirrer turn off at its next sync."
+                                        hx-disabled-elt="this">
+                                    <i class="bi bi-stop-fill me-1"></i>Stop Hot Plate
+                                </button>
+                                {# djlint:on #}
+                            {% endif %}
+                        {% endif %}
+                    </div>
+                {% endif %}
             </div>
         </div>
         <div class="col-md-6 col-lg-4">
@@ -55,6 +77,17 @@
             <div class="d-flex align-items-baseline gap-1">
                 <span class="fs-2 fw-bold text-body lh-1">{{ current_temperature|floatformat:"1"|default:"--" }}</span>
                 <span class="text-muted">°C</span>
+                <span class="ms-auto small text-muted">
+                    {% if temperature_syncing %}
+                        <span class="spinner-border spinner-border-sm align-middle me-1"
+                              title="Waiting for the hot plate to apply this target"></span>
+                    {% endif %}
+                    {% if hot_plate.target_temperature is not None %}
+                        Set <span class="fw-semibold text-body">{{ hot_plate.target_temperature|floatformat:"-1" }} °C</span>
+                    {% else %}
+                        Heater off
+                    {% endif %}
+                </span>
             </div>
             {% if current_temperature is not None %}
                 {% htmx_plotly_figure temperature_figure show_modebar=False %}
@@ -71,6 +104,17 @@
             <div class="d-flex align-items-baseline gap-1">
                 <span class="fs-2 fw-bold text-body lh-1">{{ current_stir_speed|floatformat:"0"|default:"--" }}</span>
                 <span class="text-muted">%</span>
+                <span class="ms-auto small text-muted">
+                    {% if stir_syncing %}
+                        <span class="spinner-border spinner-border-sm align-middle me-1"
+                              title="Waiting for the hot plate to apply this target"></span>
+                    {% endif %}
+                    {% if hot_plate.target_stir_speed %}
+                        Set <span class="fw-semibold text-body">{{ target_stir_speed|floatformat:"0" }} %</span>
+                    {% else %}
+                        Stirrer off
+                    {% endif %}
+                </span>
             </div>
             {% if current_stir_speed is not None %}
                 {% htmx_plotly_figure stir_speed_figure show_modebar=False %}

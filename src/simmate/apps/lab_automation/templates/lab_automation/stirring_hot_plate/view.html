@@ -1,7 +1,7 @@
 {% extends "data_explorer/entry.html" %}
 {% block entrycontent %}
     <div class="card shadow-sm border-light-subtle mb-4">
-        <div class="card-body">{% htmx_component "stirring-hot-plate-card-component" hot_plate_id=table_entry.id %}</div>
+        <div class="card-body">{% include "lab_automation/stirring_hot_plate/card.html" with hot_plate=table_entry %}</div>
     </div>
     <div class="row">
         <div class="col-lg-6">

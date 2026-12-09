@@ -1,0 +1,149 @@
+{% extends "htmx/form_base.html" %}
+{% block form %}
+    {# djlint:off #}
+    {# reload with the saved targets whenever the sidebar opens #}
+    <div class="d-none"
+         {% htmx_post method_name="reset_inputs" trigger="show.bs.offcanvas from:closest .offcanvas" indicator="None" %}>
+    </div>
+    {# djlint:on #}
+    {% if component.action_error %}
+        <div class="alert alert-danger small py-2 mb-3">
+            <i class="bi bi-exclamation-triangle me-1"></i>{{ component.action_error }}
+        </div>
+    {% endif %}
+    {% if unavailable_reason %}
+        <div class="alert alert-secondary small d-flex align-items-center mb-0">
+            <i class="bi bi-lock me-2"></i>{{ unavailable_reason }}
+        </div>
+    {% else %}
+        {# Heater #}
+        <div class="d-flex justify-content-between align-items-center">
+            <span class="fw-semibold"><i class="bi bi-thermometer-high text-danger me-1"></i>Heater</span>
+            {# djlint:off #}
+            <div class="form-check form-switch mb-0">
+                <input id="{{ component.component_id }}-heater-switch"
+                       class="form-check-input"
+                       type="checkbox"
+                       role="switch"
+                       aria-label="Heater on"
+                       {% if hot_plate.target_temperature is not None %}
+                           checked
+                           {% htmx_post method_name="heater_off" %}
+                       {% else %}
+                           {% htmx_post method_name="set_temperature" %}
+                       {% endif %}>
+            </div>
+            {# djlint:on #}
+        </div>
+        <div class="small text-muted mb-3">
+            {% if hot_plate.target_temperature is not None %}
+                Holding at <span class="fw-semibold text-body">{{ hot_plate.target_temperature|floatformat:"-1" }} °C</span>
+            {% else %}
+                Off
+            {% endif %}
+        </div>
+        <label class="form-label small"
+               for="{{ component.component_id }}-temperature-setpoint">Target temperature</label>
+        {# djlint:off #}
+        <div class="input-group">
+            <input id="{{ component.component_id }}-temperature-setpoint"
+                   name="temperature_setpoint"
+                   class="form-control"
+                   type="number"
+                   min="0"
+                   max="{{ component.max_temperature }}"
+                   step="any"
+                   placeholder="e.g. 60"
+                   {% if temperature_setpoint is not None %}value="{{ temperature_setpoint|stringformat:'g' }}"{% endif %}
+                   {% htmx_post method_name="set_temperature" trigger="keyup[key=='Enter']" %}>
+            <span class="input-group-text">°C</span>
+            <button type="button"
+                    class="btn btn-primary"
+                    {% htmx_post method_name="set_temperature" trigger="click" %}
+                    hx-disabled-elt="this">Set</button>
+        </div>
+        {# djlint:on #}
+        <div class="form-text">Up to {{ component.max_temperature }} °C. Setting a temperature turns the heater on.</div>
+        <hr class="my-4">
+        {# Stirrer #}
+        <div class="d-flex justify-content-between align-items-center">
+            <span class="fw-semibold"><i class="bi bi-arrow-repeat me-1" style="color: #6f42c1"></i>Stirrer</span>
+            {# djlint:off #}
+            <div class="form-check form-switch mb-0">
+                <input id="{{ component.component_id }}-stirrer-switch"
+                       class="form-check-input"
+                       type="checkbox"
+                       role="switch"
+                       aria-label="Stirrer on"
+                       {% if hot_plate.target_stir_speed %}
+                           checked
+                           {% htmx_post method_name="stirrer_off" %}
+                       {% else %}
+                           {% htmx_post method_name="set_stir_speed" %}
+                       {% endif %}>
+            </div>
+            {# djlint:on #}
+        </div>
+        <div class="small text-muted mb-3">
+            {% if hot_plate.target_stir_speed %}
+                Spinning
+                {% if hot_plate.target_stir_speed > 0 %}
+                    forward
+                {% else %}
+                    in reverse
+                {% endif %}
+                at <span class="fw-semibold text-body">{{ target_stir_speed|floatformat:"0" }}%</span>
+            {% else %}
+                Off
+            {% endif %}
+        </div>
+        <div class="d-flex justify-content-between align-items-baseline">
+            <label class="form-label small"
+                   for="{{ component.component_id }}-stir-speed-setpoint">Speed</label>
+            <span id="{{ component.component_id }}-stir-speed-label"
+                  class="small fw-semibold">{{ stir_speed_setpoint }}%</span>
+        </div>
+        {# djlint:off #}
+        <input id="{{ component.component_id }}-stir-speed-setpoint"
+               name="stir_speed_setpoint"
+               class="form-range"
+               type="range"
+               min="5"
+               max="100"
+               step="5"
+               value="{{ stir_speed_setpoint }}"
+               oninput="document.getElementById('{{ component.component_id }}-stir-speed-label').textContent = this.value + '%'"
+               {% htmx_post method_name="set_stir_speed" %}>
+        {# djlint:on #}
+        <div class="form-text mt-0 mb-3">Moving the slider also starts the stirrer.</div>
+        <div class="form-label small">Direction</div>
+        {# djlint:off #}
+        <div class="btn-group w-100" role="group" aria-label="Stir direction">
+            <input id="{{ component.component_id }}-stir-forward"
+                   class="btn-check"
+                   type="radio"
+                   name="stir_direction"
+                   value="forward"
+                   {% if stir_direction == "forward" %}checked{% endif %}
+                   {% htmx_post method_name="change_stir_direction" %}>
+            <label class="btn btn-sm btn-outline-primary" for="{{ component.component_id }}-stir-forward">
+                <i class="bi bi-arrow-clockwise me-1"></i>Forward
+            </label>
+            <input id="{{ component.component_id }}-stir-reverse"
+                   class="btn-check"
+                   type="radio"
+                   name="stir_direction"
+                   value="reverse"
+                   {% if stir_direction == "reverse" %}checked{% endif %}
+                   {% htmx_post method_name="change_stir_direction" %}>
+            <label class="btn btn-sm btn-outline-primary" for="{{ component.component_id }}-stir-reverse">
+                <i class="bi bi-arrow-counterclockwise me-1"></i>Reverse
+            </label>
+        </div>
+        {# djlint:on #}
+        <hr class="my-4">
+        <p class="small text-muted mb-0">
+            <i class="bi bi-info-circle me-1"></i>The hot plate picks up changes at its next sync, within a few seconds.
+        </p>
+    {% endif %}
+{% endblock %}

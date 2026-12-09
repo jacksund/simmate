@@ -35,7 +35,7 @@
         </div>
         {% for hot_plate in hot_plates %}
             <div class="card shadow-sm border-light-subtle mb-3">
-                <div class="card-body">{% htmx_component "stirring-hot-plate-card-component" hot_plate_id=hot_plate.id %}</div>
+                <div class="card-body">{% include "lab_automation/stirring_hot_plate/card.html" %}</div>
             </div>
         {% empty %}
             <div class="card shadow-sm border-light-subtle mb-3">

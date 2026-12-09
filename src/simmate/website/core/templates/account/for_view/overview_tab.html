@@ -17,7 +17,15 @@
                             <tbody>
                                 <tr>
                                     <th scope="row" class="text-muted" style="width: 30%;">Username</th>
-                                    <td>{{ user.username }}</td>
+                                    <td>
+                                        {{ user.username }}
+                                        {% if user.is_superuser %}
+                                            {% status_badge "Superuser" "danger" icon="bi-shield-lock" %}
+                                        {% endif %}
+                                        {% if user.is_staff %}
+                                            {% status_badge "Staff" "primary" icon="bi-person-badge" %}
+                                        {% endif %}
+                                    </td>
                                 </tr>
                                 <tr>
                                     <th scope="row" class="text-muted">First Name</th>

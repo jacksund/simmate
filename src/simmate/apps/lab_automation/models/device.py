@@ -84,3 +84,14 @@ class Device(DatabaseTable):
             and self.updated_at is not None
             and timezone.now() - self.updated_at < self.stale_after
         )
+
+    def is_operator(self, user: User) -> bool:
+        """
+        Whether a user can control this device from the web UI (change its
+        targets or stop it). Only its owner and superusers can.
+        """
+        return bool(
+            user
+            and user.is_authenticated
+            and (user.is_superuser or user.id == self.owner_id)
+        )

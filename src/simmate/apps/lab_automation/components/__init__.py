@@ -7,5 +7,6 @@ from .sensors import (
 from .stirring_hot_plate import (
     StirringHotPlateCardComponent,
     StirringHotPlateComponent,
+    StirringHotPlateControlsComponent,
     StirringHotPlateReadingComponent,
 )

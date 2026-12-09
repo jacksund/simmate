@@ -120,8 +120,14 @@ To run the hot plate without a server (e.g. for testing the wiring), add
 seconds.
 
 **3. Change targets or stop it.** Changes to the hot plate's `target_temperature`
-or `target_stir_speed` on the server are picked up at the next sync. To stop it
-from any computer:
+or `target_stir_speed` on the server are picked up at the next sync. The easiest
+way to change them is from the hot plate's card in the web UI (on the Lab
+Automation dashboard or the hot plate's own page). For its owner, or a
+superuser, the card has a **Controls** button that opens a sidebar with heater
+and stirrer switches, a target temperature, and a stir speed and direction.
+This button only shows while the hot plate is online with remote control on.
+The card's **Stop Hot Plate** button works even with remote control off. To
+stop it from the command line on any computer:
 
 ```bash
 simmate-lab hotplate stop "Hotplate 1"
