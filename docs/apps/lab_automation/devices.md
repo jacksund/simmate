@@ -34,7 +34,10 @@ run `simmate-lab setup` again to check everything.
 The `StirringHotPlate` class provides a single interface for managing a
 hot plate with a magnetic stirrer and a temperature probe. It uses a
 `TimeProportional` controller to manage the heater SSR based on the
-temperature probe readings.
+temperature probe readings. Its integral (`integral_time=1800`) makes the bath
+settle on its target rather than a few degrees below it. To use other settings,
+pass your own controller with `temp_controller=...` (see
+[Controllers](controllers.md)).
 
 ### Example Usage
 
@@ -89,6 +92,7 @@ heater that does nothing.
 | `NoValidTemperature` | The probe gives no valid reading for 10 seconds | Probe unplugged or broken, or its wiring is loose or shorted |
 | `SuddenTemperatureDrop` | The temperature falls by at least 10 °C within a minute | Probe fell out of the bath, bath spilled, or a lot of cold liquid was added |
 | `NotHeating` | The heater is on for at least 90% of 10 minutes, but the temperature rises by less than 2 °C | Hot plate unplugged or turned off, relay broken, probe not in the bath, or bath too large |
+| `TemperatureOffTarget` (warning) | The target hasn't changed for 10 minutes, but the temperature is more than 5 °C from it and got less than 1 °C closer over that time | Below target: hot plate unplugged or turned off, relay broken, probe slipping out of the bath, or bath too large. Above target: relay stuck on, or an exothermic reaction |
 
 When an error is found, **the heater turns off and stays off**. The stirrer and
 readings keep going. If the hot plate is [tracked by a
@@ -99,6 +103,14 @@ server](../../full_guides/website/setup_and_config.md#email-settings)).
 To clear an error, fix the problem and then turn the heater back on with the hot
 plate's controls in the web UI (or with `plate.set_temperature(...)` in Python).
 With `--offline` or `--no-remote-control`, restart the hot plate instead.
+
+`TemperatureOffTarget` is only a **warning**, so the hot plate keeps running as is.
+It shows in the web UI and is emailed once when it starts. It then clears by itself
+once the temperature is back within 4 °C of the target (or is getting closer). It
+is often the first sign of a slow failure. For example, if the hot plate is
+unplugged once its bath is hot, the bath cools slowly while the heater is only
+partly on, so it can take 30 minutes or more for `NotHeating` to find it. It also
+warns about a stuck relay within a few minutes, long before `HeatingWhileOff`.
 
 !!! danger
     The Pi can't cut the power if the hot plate's relay is stuck on, which is how
@@ -111,6 +123,10 @@ Some things to keep in mind:
 
 - The checks can have false alarms. Melting a large solid or ice bath can look
   like `NotHeating`, because the temperature stays flat while it melts.
+- A target that the hot plate can only just reach can also look like
+  `NotHeating`, because the heater ends up fully on while the bath creeps up.
+- `TemperatureOffTarget` waits 10 minutes after each target change, so it can't
+  find problems right after one.
 - A probe that falls out of a bath near room temperature may not drop by 10 °C. It
   is then found by `NotHeating`, after about 10 minutes.
 - Stirring failures can't be found, because the motor doesn't report its speed.
@@ -119,7 +135,8 @@ Some things to keep in mind:
 
 The limits are attributes of each handler, so they can be changed with a subclass.
 To add a new check, write a `check` method that returns a message when something is
-wrong. Then list the handlers to use, with the most serious first:
+wrong (and set `is_warning = True` if it should only alert someone). Then list the
+handlers to use, with the most serious first and warnings last:
 
 ```python
 from simmate.apps.lab_automation.devices import StirringHotPlate
@@ -129,11 +146,16 @@ from simmate.apps.lab_automation.error_handlers import (
     NoValidTemperature,
     StirringHotPlateErrorHandler,
     SuddenTemperatureDrop,
+    TemperatureOffTarget,
 )
 
 
 class SlowNotHeating(NotHeating):
     window = 1200  # 20 minutes, for very large baths
+
+
+class CloseToTarget(TemperatureOffTarget):
+    tolerance = 3  # warn sooner, at 3 °C from the target
 
 
 class TooHot(StirringHotPlateErrorHandler):
@@ -152,6 +174,7 @@ class MyHotPlate(StirringHotPlate):
         NoValidTemperature(),
         SuddenTemperatureDrop(),
         SlowNotHeating(),
+        CloseToTarget(),
     ]
 ```
 

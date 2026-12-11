@@ -55,6 +55,18 @@ class Device(DatabaseTable):
     What went wrong and its possible causes, if there is an `error`.
     """
 
+    warning = table_column.CharField(max_length=75, blank=True, null=True)
+    """
+    The name of a problem that the running device found but that only needs
+    someone's attention (e.g. "TemperatureOffTarget"). The device keeps running
+    as is, and this clears once the problem goes away.
+    """
+
+    warning_message = table_column.TextField(blank=True, null=True)
+    """
+    What the problem is and its possible causes, if there is a `warning`.
+    """
+
     owner = table_column.ForeignKey(
         User,
         on_delete=table_column.PROTECT,

@@ -80,6 +80,8 @@ def start_stirring_hot_plate(request):
     hot_plate.status = "Running"
     hot_plate.error = None
     hot_plate.error_message = None
+    hot_plate.warning = None
+    hot_plate.warning_message = None
     hot_plate.shutdown_flag = False
     hot_plate.owner = request.user
     hot_plate.save()
@@ -103,6 +105,10 @@ def sync_stirring_hot_plate(request, hot_plate_id: int):
     sends an "error" with its next sync. This clears the target temperature and
     emails the owner. The heater then stays off until a new target is set.
 
+    Every sync also has the device's current "warning" (or null). These are
+    problems that only need someone's attention, so the owner is emailed when a
+    new one starts, but nothing else changes.
+
     Expects JSON data:
     {
         "status": "Running",  (or "Stopped" / "Failed" on its final sync)
@@ -119,6 +125,10 @@ def sync_stirring_hot_plate(request, hot_plate_id: int):
         "error": {  (only when it changed since the last sync, or null if cleared)
             "name": "SuddenTemperatureDrop",
             "message": "The temperature fell from 60.1 to 41.5 °C in ..."
+        },
+        "warning": {  (or null)
+            "name": "TemperatureOffTarget",
+            "message": "The temperature is 5.1 °C below the target ..."
         }
     }
     """
@@ -178,21 +188,42 @@ def sync_stirring_hot_plate(request, hot_plate_id: int):
             hot_plate.error_message = None
         update_fields += ["error", "error_message"]
 
+    is_new_warning = False
+    if "warning" in request.data:
+        warning = request.data["warning"]
+        if warning:
+            is_new_warning = warning["name"] != hot_plate.warning
+            hot_plate.warning = warning["name"]
+            hot_plate.warning_message = warning["message"]
+        else:
+            hot_plate.warning = None
+            hot_plate.warning_message = None
+        update_fields += ["warning", "warning_message"]
+
     hot_plate.save(update_fields=update_fields)
 
-    if is_new_error and hot_plate.owner and hot_plate.owner.email:
-        url = request.build_absolute_uri(hot_plate.get_absolute_url())
+    # email the owner when a new problem starts
+    url = request.build_absolute_uri(hot_plate.get_absolute_url())
+    subject = None
+    if is_new_error:
+        subject = f"{hot_plate.name} needs attention ({hot_plate.error})"
+        body = (
+            f"{hot_plate.error_message}\n\n"
+            f"{hot_plate.name} no longer has a target temperature. Once this is "
+            "fixed, turn its heater back on from its controls (or restart it, if "
+            f"remote control is off): {url}"
+        )
+    elif is_new_warning:
+        subject = f"{hot_plate.name} needs attention ({hot_plate.warning})"
+        body = (
+            f"{hot_plate.warning_message}\n\n"
+            f"{hot_plate.name} is still running as usual. This warning clears by "
+            f"itself once the problem is fixed: {url}"
+        )
+    if subject and hot_plate.owner and hot_plate.owner.email:
         email = EmailMessage(
-            subject=(
-                f"{settings.website.email.subject_prefix}"
-                f"{hot_plate.name} needs attention ({hot_plate.error})"
-            ),
-            body=(
-                f"{hot_plate.error_message}\n\n"
-                f"{hot_plate.name} no longer has a target temperature. Once this "
-                "is fixed, turn its heater back on from its controls (or restart "
-                f"it, if remote control is off): {url}"
-            ),
+            subject=f"{settings.website.email.subject_prefix}{subject}",
+            body=body,
             to=[hot_plate.owner.email],
         )
         email.send(fail_silently=True)

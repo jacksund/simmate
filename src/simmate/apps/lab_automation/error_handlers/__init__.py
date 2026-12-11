@@ -5,4 +5,5 @@ from .stirring_hot_plate import (
     NoValidTemperature,
     StirringHotPlateErrorHandler,
     SuddenTemperatureDrop,
+    TemperatureOffTarget,
 )

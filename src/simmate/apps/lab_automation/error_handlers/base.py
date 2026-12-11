@@ -18,6 +18,8 @@ class DeviceErrorHandler(ABC):
     both look like a heater that does nothing. So `correct` should be safe for
     the worst possible cause, and the message from `check` should list them all.
 
+    A handler can also be a warning (see `is_warning`), which only alerts someone.
+
     Example:
     ```python
     from simmate.apps.lab_automation.error_handlers import DeviceErrorHandler
@@ -33,13 +35,29 @@ class DeviceErrorHandler(ABC):
         def correct(self, device) -> str:
             device.set_temperature(None)
             return "Turned the heater off."
+
+    class GettingWarm(DeviceErrorHandler):
+
+        is_warning = True
+
+        def check(self, device) -> str | None:
+            if device.temperature and device.temperature > 80:
+                return "The temperature is over 80 °C."
     ```
+    """
+
+    is_warning: bool = False
+    """
+    Whether this handler is a warning rather than an error. A warning only
+    alerts someone: `correct` is never called, the device keeps running as is,
+    and the warning clears once `check` stops finding it.
     """
 
     @classproperty
     def name(cls) -> str:
         """
-        The name of the handler, which is also the name of the error.
+        The name of the handler, which is also the name of the error (or
+        warning).
         """
         return cls.__name__
 
@@ -57,11 +75,11 @@ class DeviceErrorHandler(ABC):
             causes, or None if there is no error.
         """
 
-    @abstractmethod
     def correct(self, device) -> str:
         """
         Puts the device in a safe state. This is called once, when `check` first
-        finds the error.
+        finds the error. It is required for errors, but never called for
+        warnings.
 
         Args:
             device: The running device (e.g. a `StirringHotPlate`).
@@ -69,3 +87,4 @@ class DeviceErrorHandler(ABC):
         Returns:
             What was done, for the device's log.
         """
+        raise NotImplementedError(f"{self.name} must define `correct`.")

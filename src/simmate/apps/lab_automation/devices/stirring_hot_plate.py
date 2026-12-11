@@ -18,6 +18,7 @@ from simmate.apps.lab_automation.error_handlers import (
     NoValidTemperature,
     StirringHotPlateErrorHandler,
     SuddenTemperatureDrop,
+    TemperatureOffTarget,
 )
 from simmate.apps.lab_automation.sensors.temperature import DS18B20
 from simmate.config import settings
@@ -61,6 +62,8 @@ class StirringHotPlate:
     Each update also checks for hardware failures (e.g. the probe fell out of
     the bath) using the `error_handlers`. When one is found, the heater turns off
     and stays off until a new target temperature is set. The stirrer stays on.
+    Some of these checks are only warnings (e.g. the temperature is far from its
+    target), which change nothing and clear on their own.
 
     The wiring can also be saved in your simmate settings (keyed by the hot
     plate's name), so only the name is needed:
@@ -108,10 +111,12 @@ class StirringHotPlate:
         NoValidTemperature(),
         SuddenTemperatureDrop(),
         NotHeating(),
+        TemperatureOffTarget(),
     ]
     """
     The checks for hardware failures, with the most serious first. Once one of
-    them finds an error, only the ones before it are still checked.
+    them finds an error, only the ones before it are still checked. Warnings (see
+    `is_warning`) go last, and the first one found is kept in `warning`.
     """
 
     history_length: float = 900
@@ -216,13 +221,27 @@ class StirringHotPlate:
         `name` of its error handler and a `message`. None if there isn't one.
         """
 
-        # Use TimeProportional for the heater since it's an SSR.
-        # Default proportional band and cycle time are reasonable for small
-        # lab heaters, but may need tuning.
+        self.warning = None
+        """
+        A problem that only needs someone's attention (from an error handler with
+        `is_warning`), in the same format as `error`. It is None once the problem
+        goes away.
+        """
+
+        self.target_time = time.monotonic()
+        """
+        When (by `time.monotonic()`) the target temperature last changed.
+        """
+
+        # Use TimeProportional for the heater since it's an SSR. The integral
+        # makes the bath settle on its target instead of a few degrees below it.
+        # These defaults are reasonable for small lab heaters (they were picked
+        # using simulated baths), but may need tuning.
         self.temp_controller = temp_controller or TimeProportional(
             setpoint=0,
             proportional_band=20,
             cycle_time=4,
+            integral_time=1800,
         )
 
     def set_stir_speed(self, speed: float):
@@ -257,7 +276,7 @@ class StirringHotPlate:
     def set_temperature(self, temperature: float | None):
         """
         Sets the target temperature for the hot plate. If the heater was off,
-        this also clears any `error`.
+        this also clears any `error` and resets the controller.
 
         Args:
             temperature: The target temperature in Celsius. None turns the
@@ -274,6 +293,8 @@ class StirringHotPlate:
                 # thread while `update` is reading it.
                 self.history = deque()
                 self.error = None
+                self.temp_controller.reset()
+        self.target_time = time.monotonic()
         self.temp_controller.setpoint = temperature
 
     def update(self) -> float | None:
@@ -311,18 +332,35 @@ class StirringHotPlate:
             history.popleft()
 
         current_error = self.error  # the sync thread can clear this at any time
+        warning = None
         for handler in self.error_handlers:
             if current_error and current_error["name"] == handler.name:
                 break  # only more serious errors can replace the current one
+            if handler.is_warning and warning:
+                continue  # only the first warning is kept
             message = handler.check(self)
-            if message:
-                # This is set before the heater is turned off, so that the sync
-                # thread never sees a missing target without its error
-                self.error = dict(name=handler.name, message=message)
-                correction = handler.correct(self)
-                self.heater.off()
-                logger.error(f"{handler.name}: {message} {correction}")
-                break
+            if not message:
+                continue
+            if handler.is_warning:
+                # The first message is kept while the warning lasts, so that it
+                # matches the one the user was emailed
+                if self.warning and self.warning["name"] == handler.name:
+                    warning = self.warning
+                else:
+                    warning = dict(name=handler.name, message=message)
+                    logger.warning(f"{handler.name}: {message}")
+                continue
+            # This is set before the heater is turned off, so that the sync
+            # thread never sees a missing target without its error
+            self.error = dict(name=handler.name, message=message)
+            correction = handler.correct(self)
+            self.heater.off()
+            logger.error(f"{handler.name}: {message} {correction}")
+            break
+
+        if self.warning and not warning:
+            logger.info(f"{self.warning['name']} cleared")
+        self.warning = warning
 
         return self.temperature
 
@@ -371,7 +409,8 @@ class StirringHotPlate:
         off but everything else keeps running. The server is told about it, and
         the heater can be turned back on from there by setting a new target
         temperature. With `offline=True` or `remote_control=False`, the hot
-        plate has to be restarted instead.
+        plate has to be restarted instead. Warnings are also sent to the server,
+        but they don't change anything.
 
         With `offline=True`, nothing is sent to the server (and no server is
         needed), but readings are still saved to the CSV files. Either way, the
@@ -465,6 +504,7 @@ class StirringHotPlate:
         self._failed_save = False
         self.history = deque()
         self.error = None
+        self.warning = None
         self._reported_error = None  # the last `error` that the server knows of
         # drops the oldest readings once it is full
         unsent_readings = deque(maxlen=self.max_unsent_readings)
@@ -544,6 +584,7 @@ class StirringHotPlate:
                 stop_event.set()
                 self.stop()
                 sync_thread.join()
+                self.warning = None  # nothing is running, so it no longer applies
                 reading = self._take_reading(readings_dir)
                 if not offline:
                     unsent_readings.append(reading)
@@ -615,6 +656,7 @@ class StirringHotPlate:
 
         The current `error` is only sent when the server doesn't have it yet.
         Otherwise, an old error could undo someone turning the heater back on.
+        The current `warning` is always sent, because it doesn't change anything.
 
         Returns:
             The hot plate's current targets & `shutdown_flag` from the server,
@@ -622,7 +664,7 @@ class StirringHotPlate:
             readings are kept for the next sync).
         """
         batch = list(islice(unsent_readings, self.sync_batch_size))
-        data = dict(status=status, readings=batch)
+        data = dict(status=status, readings=batch, warning=self.warning)
         error = self.error  # this can change during the request
         if error is not self._reported_error:
             data["error"] = error

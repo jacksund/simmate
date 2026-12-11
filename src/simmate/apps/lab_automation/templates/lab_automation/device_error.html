@@ -1,4 +1,4 @@
-{# The hardware failure that a lab device found, if any -- expects `device` #}
+{# The hardware failure (or warning) that a lab device found, if any -- expects `device` #}
 {% if device.error %}
     <div class="alert alert-danger small py-2 mb-3">
         <div class="fw-semibold">
@@ -10,5 +10,13 @@
         {% else %}
             Once this is fixed, restart it from its computer.
         {% endif %}
+    </div>
+{% elif device.warning and device.is_online %}
+    <div class="alert alert-warning small py-2 mb-3">
+        <div class="fw-semibold">
+            <i class="bi bi-exclamation-circle me-1"></i>{{ device.warning }}
+        </div>
+        {{ device.warning_message }}
+        This clears by itself once fixed.
     </div>
 {% endif %}
