@@ -1,0 +1,11 @@
+{% extends "htmx/form_base.html" %}
+{% block form %}
+    <div class="container mt-4 border border-3 border-secondary rounded p-3">
+        {% include "inventory_management/for_form/section_heading.html" with title="Location" %}
+        <p class="text-muted">
+            Where <b>{{ component.table_entry.name }}</b> is kept. This is optional, so save without a location to leave it blank.
+        </p>
+        {% include "inventory_management/for_form/location_input.html" %}
+    </div>
+    {% include "data_explorer/dynamic_submit_button.html" %}
+{% endblock %}

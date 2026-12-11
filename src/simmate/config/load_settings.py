@@ -235,6 +235,9 @@ class SimmateSettings:
                         "simmate.apps.inventory_management.components.InventoryRequestListComponent",
                         "simmate.apps.inventory_management.components.StorageLocationComponent",
                     ],
+                    "Lab Automation": [
+                        "simmate.apps.lab_automation.components.StirringHotPlateComponent",
+                    ],
                     "Crystalline Catalogs": [
                         "simmate.apps.aflow.components.AflowPrototypeComponent",
                         "simmate.apps.aflow.components.AflowStructureComponent",
@@ -287,6 +290,7 @@ class SimmateSettings:
                         "simmate.apps.chembl.components.ChemblDocumentComponent",
                         "simmate.apps.emolecules.components.EmoleculesSupplierOfferComponent",
                         "simmate.apps.evolution.components.SteadystateSourceComponent",
+                        "simmate.apps.lab_automation.components.StirringHotPlateReadingComponent",
                         "simmate.apps.price_catalog.components.PricePointComponent",
                         "simmate.website.workflow_explorer.components.IonicStepComponent",
                         "simmate.website.workflow_explorer.components.MigrationHopComponent",
@@ -403,6 +407,12 @@ class SimmateSettings:
                 "etherscan": {
                     "api_key": None,
                 },
+            },
+            "lab_automation": {
+                # The wiring of each hot plate run from this computer, keyed by
+                # its name (e.g. "Hotplate 1"). For example:
+                #   {"Hotplate 1": {"stirrer_pins": [23, 24], "heater_pin": 16}}
+                "hotplates": {},
             },
             "materials_project": {
                 "api_key": None,

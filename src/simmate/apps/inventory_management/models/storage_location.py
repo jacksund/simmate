@@ -3,12 +3,13 @@ from simmate.database.core import DatabaseTable, table_column
 
 class StorageLocation(DatabaseTable):
     """
-    A place where containers are stored, such as a room, cabinet, or freezer.
+    A place where containers or equipment are kept, such as a room, cabinet,
+    fume hood, or freezer.
 
     Locations are hierarchical: each one can sit inside a `parent_location`
-    (e.g. site > building > room > cabinet > shelf), which allows a container's
-    full location to be traced. Locations are identified by their `display_id`
-    (e.g. "L-123").
+    (e.g. site > building > room > cabinet > shelf), which allows the full
+    location of a container or device to be traced. Locations are identified by
+    their `display_id` (e.g. "L-123").
     """
 
     class Meta:

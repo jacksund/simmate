@@ -63,7 +63,47 @@ a:focus {
   --bs-btn-hover-border-color: var(--bs-success-darker);
   --bs-btn-active-bg: var(--bs-success-lighter);
   --bs-btn-active-border-color: var(--bs-success-lighter);
-}   
+}
+
+/* Form controls (checkboxes, switches, radios, sliders, and focus rings) use
+   the primary color instead of bootstrap's default blue. Bootstrap hardcodes
+   these, so they don't follow --bs-primary on their own. */
+.form-check-input:checked,
+.form-check-input[type=checkbox]:indeterminate {
+  background-color: var(--bs-primary);
+  border-color: var(--bs-primary);
+}
+
+.form-check-input:focus,
+.form-control:focus,
+.form-select:focus {
+  border-color: rgba(var(--bs-primary-rgb), 0.5);
+  box-shadow: 0 0 0 0.25rem rgba(var(--bs-primary-rgb), 0.25);
+}
+
+/* the switch's knob while focused (light primary instead of light blue) */
+.form-switch .form-check-input:focus:not(:checked) {
+  --bs-form-switch-bg: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='3' fill='%2380cac2'/%3e%3c/svg%3e");
+}
+
+.form-range::-webkit-slider-thumb {
+  background-color: var(--bs-primary);
+}
+.form-range::-moz-range-thumb {
+  background-color: var(--bs-primary);
+}
+.form-range::-webkit-slider-thumb:active {
+  background-color: var(--bs-primary-lighter);
+}
+.form-range::-moz-range-thumb:active {
+  background-color: var(--bs-primary-lighter);
+}
+.form-range:focus::-webkit-slider-thumb {
+  box-shadow: 0 0 0 1px var(--bs-body-bg), 0 0 0 0.25rem rgba(var(--bs-primary-rgb), 0.25);
+}
+.form-range:focus::-moz-range-thumb {
+  box-shadow: 0 0 0 1px var(--bs-body-bg), 0 0 0 0.25rem rgba(var(--bs-primary-rgb), 0.25);
+}
 
 :root {
     --simmate-table-header-bg: #0094854f;

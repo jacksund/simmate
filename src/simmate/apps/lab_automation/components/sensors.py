@@ -7,6 +7,63 @@ from simmate.website.htmx.components.base import HtmxComponent
 from simmate.website.htmx.components.utils import style_dashboard_figure
 
 
+def get_sensor_figure(
+    x: list[datetime],
+    y: list[float],
+    color: str,
+    units: str,
+    decimals: int = 1,
+    target: float = None,
+    value_range: tuple[float, float] = None,
+    height: int = 160,
+) -> go.Figure:
+    """
+    Builds the small history chart shown on sensor cards, with an optional
+    dotted line at the `target` value.
+
+    Args:
+        x: The time of each reading.
+        y: The value of each reading.
+        color: The hex color of the line (e.g. "#dc3545").
+        units: The units shown when hovering over a reading.
+        decimals: The number of decimals shown when hovering over a reading.
+        target: The value to draw a dotted line at, if any.
+        value_range: The y-axis range. When given, the area under the line
+            is also filled.
+        height: The height of the chart in pixels.
+
+    Returns:
+        The plotly figure.
+    """
+    r, g, b = (int(color[i : i + 2], 16) for i in (1, 3, 5))
+    figure = go.Figure(
+        go.Scatter(
+            x=x,
+            y=y,
+            mode="lines",
+            line=dict(color=color, width=2),
+            fill="tozeroy" if value_range else None,
+            fillcolor=f"rgba({r},{g},{b},0.08)",
+            hovertemplate=f"%{{y:.{decimals}f}} {units}<extra></extra>",
+        )
+    )
+    if target is not None:
+        figure.add_hline(
+            y=target,
+            line=dict(color="rgba(128,128,128,0.6)", width=1, dash="dot"),
+        )
+    style_dashboard_figure(figure)
+    figure.update_layout(
+        height=height,
+        margin=dict(t=5, r=5, l=40, b=25),
+        font=dict(size=11),
+        showlegend=False,
+        xaxis=dict(showgrid=False),
+        yaxis=dict(range=value_range),
+    )
+    return figure
+
+
 class SimulatedSensorComponent(HtmxComponent):
     """
     A card showing the live reading of a (simulated) sensor along with a
@@ -47,11 +104,6 @@ class SimulatedSensorComponent(HtmxComponent):
     history_y: list[float] = None
     max_points: int = 1000
 
-    borderless: bool = False
-    """
-    Drops the card's border and shadow, e.g. when it sits inside another card.
-    """
-
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
         cls.history_x = []
@@ -90,36 +142,15 @@ class SimulatedSensorComponent(HtmxComponent):
         return "out of range", "warning"
 
     def get_figure(self, x: list[datetime], y: list[float]) -> go.Figure:
-        figure = go.Figure(
-            go.Scatter(
-                x=x,
-                y=y,
-                mode="lines",
-                line=dict(color=self.color, width=2),
-                fill="tozeroy" if self.value_range else None,
-                fillcolor=self._to_rgba(self.color, 0.08),
-                hovertemplate=f"%{{y:.{self.decimals}f}} {self.units}<extra></extra>",
-            )
+        return get_sensor_figure(
+            x=x,
+            y=y,
+            color=self.color,
+            units=self.units,
+            decimals=self.decimals,
+            target=self.target,
+            value_range=self.value_range,
         )
-        figure.add_hline(
-            y=self.target,
-            line=dict(color="rgba(128,128,128,0.6)", width=1, dash="dot"),
-        )
-        style_dashboard_figure(figure)
-        figure.update_layout(
-            height=160,
-            margin=dict(t=5, r=5, l=40, b=25),
-            font=dict(size=11),
-            showlegend=False,
-            xaxis=dict(showgrid=False),
-            yaxis=dict(range=self.value_range),
-        )
-        return figure
-
-    @staticmethod
-    def _to_rgba(hex_color: str, alpha: float) -> str:
-        r, g, b = (int(hex_color[i : i + 2], 16) for i in (1, 3, 5))
-        return f"rgba({r},{g},{b},{alpha})"
 
     # -------------------------------------------------------------------------
     # Data
@@ -187,56 +218,3 @@ class AirQualityComponent(SimulatedSensorComponent):
     target = 42.0
     noise = 1.0
     nominal_range = (0, 220)
-
-
-# -----------------------------------------------------------------------------
-# Hotplates
-# -----------------------------------------------------------------------------
-
-
-class HotplateTempSensor(SimulatedSensorComponent):
-    borderless = True
-    label = "Temperature"
-    units = "°C"
-    icon = "bi-thermometer-high"
-
-
-class HotplateStirSensor(SimulatedSensorComponent):
-    borderless = True
-    label = "Stir Speed"
-    units = "%"
-    icon = "bi-arrow-repeat"
-    color = "#6f42c1"
-    decimals = 0
-    start = 0.0
-    value_range = (0, 100)
-
-
-class HotplateTempComponent(HotplateTempSensor):
-    color = "#dc3545"
-    start = 25.0
-    target = 150.0
-    rate = 0.05
-    noise = 0.5
-    nominal_range = (140, 160)
-
-
-class HotplateStirComponent(HotplateStirSensor):
-    target = 60.0
-    noise = 1.0
-    nominal_range = (50, 70)
-
-
-class Hotplate2TempComponent(HotplateTempSensor):
-    color = "#fd7e14"
-    start = 25.0
-    target = 80.0
-    rate = 0.03
-    noise = 0.3
-    nominal_range = (75, 85)
-
-
-class Hotplate2StirComponent(HotplateStirSensor):
-    target = 30.0
-    noise = 0.5
-    nominal_range = (25, 35)

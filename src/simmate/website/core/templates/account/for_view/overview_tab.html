@@ -2,34 +2,104 @@
     <div class="row">
         <div class="col-md-6">
             <div class="card mb-4 shadow-sm">
-                <div class="card-header bg-light">
+                <div class="card-header bg-light d-flex justify-content-between align-items-center">
                     <h5 class="mb-0">User Details</h5>
+                    <button type="button"
+                            class="btn btn-sm btn-outline-secondary"
+                            data-bs-toggle="collapse"
+                            data-bs-target=".user-details-edit">
+                        <i class="bi bi-pencil"></i> Edit
+                    </button>
                 </div>
                 <div class="card-body">
-                    <table class="table table-sm table-borderless mb-0">
-                        <tbody>
-                            <tr>
-                                <th scope="row" class="text-muted" style="width: 30%;">Username</th>
-                                <td>{{ user.username }}</td>
-                            </tr>
-                            <tr>
-                                <th scope="row" class="text-muted">First Name</th>
-                                <td>{{ user.first_name|default:"---" }}</td>
-                            </tr>
-                            <tr>
-                                <th scope="row" class="text-muted">Last Name</th>
-                                <td>{{ user.last_name|default:"---" }}</td>
-                            </tr>
-                            <tr>
-                                <th scope="row" class="text-muted">Email</th>
-                                <td>{{ user.email|default:"---" }}</td>
-                            </tr>
-                            <tr>
-                                <th scope="row" class="text-muted">Joined</th>
-                                <td>{{ user.date_joined|date:"F d, Y" }}</td>
-                            </tr>
-                        </tbody>
-                    </table>
+                    <div class="user-details-edit collapse {% if not profile_form.errors %}show{% endif %}">
+                        <table class="table table-sm table-borderless mb-0">
+                            <tbody>
+                                <tr>
+                                    <th scope="row" class="text-muted" style="width: 30%;">Username</th>
+                                    <td>
+                                        {{ user.username }}
+                                        {% if user.is_superuser %}
+                                            {% status_badge "Superuser" "danger" icon="bi-shield-lock" %}
+                                        {% endif %}
+                                        {% if user.is_staff %}
+                                            {% status_badge "Staff" "primary" icon="bi-person-badge" %}
+                                        {% endif %}
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <th scope="row" class="text-muted">First Name</th>
+                                    <td>{{ user.first_name|default:"---" }}</td>
+                                </tr>
+                                <tr>
+                                    <th scope="row" class="text-muted">Last Name</th>
+                                    <td>{{ user.last_name|default:"---" }}</td>
+                                </tr>
+                                <tr>
+                                    <th scope="row" class="text-muted">Email</th>
+                                    <td>{{ user.email|default:"---" }}</td>
+                                </tr>
+                                <tr>
+                                    <th scope="row" class="text-muted">Joined</th>
+                                    <td>{{ user.date_joined|date:"F d, Y" }}</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="user-details-edit collapse {% if profile_form.errors %}show{% endif %}">
+                        <form method="post">
+                            {% csrf_token %}
+                            {% for field in profile_form %}
+                                <div class="mb-3">
+                                    <label for="{{ field.id_for_label }}" class="form-label">{{ field.label }}</label>
+                                    {{ field }}
+                                    {% for error in field.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+                                    {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
+                                </div>
+                            {% endfor %}
+                            <button type="submit" class="btn btn-primary">Save</button>
+                            <a href="{% url 'profile' %}" class="btn btn-outline-secondary">Cancel</a>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-6">
+            <div class="card mb-4 shadow-sm">
+                <div class="card-header bg-light">
+                    <h5 class="mb-0">API Key</h5>
+                </div>
+                <div class="card-body">
+                    <p class="text-muted small">
+                        Use this key for programmatic access to this server, such as calls to the
+                        <a href="https://jacksund.github.io/simmate/full_guides/website/rest_api/"
+                           target="_blank">REST API</a>
+                        or connecting workers and lab devices.
+                    </p>
+                    <div class="alert alert-warning d-flex align-items-center small py-2 mb-3">
+                        <i class="bi bi-exclamation-triangle-fill me-2"></i>
+                        <b>Keep this key private.</b>
+                    </div>
+                    <div class="input-group">
+                        <input id="api-key"
+                               type="password"
+                               class="form-control font-monospace"
+                               value="{{ api_key }}"
+                               aria-label="API key"
+                               readonly
+                               autocomplete="off">
+                        <button type="button"
+                                class="btn btn-outline-secondary"
+                                title="Show/hide key"
+                                onclick="const field = document.getElementById('api-key'); const show = field.type === 'password'; field.type = show ? 'text' : 'password'; this.querySelector('i').className = show ? 'bi bi-eye-slash' : 'bi bi-eye';">
+                            <i class="bi bi-eye"></i>
+                        </button>
+                        <button type="button"
+                                class="btn btn-outline-secondary"
+                                onclick="navigator.clipboard.writeText(document.getElementById('api-key').value); this.innerHTML = '<i class=&quot;bi bi-check2&quot;></i> Copied'; setTimeout(() => this.innerHTML = '<i class=&quot;bi bi-clipboard&quot;></i> Copy', 1500);">
+                            <i class="bi bi-clipboard"></i> Copy
+                        </button>
+                    </div>
                 </div>
             </div>
         </div>

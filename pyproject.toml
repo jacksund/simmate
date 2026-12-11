@@ -133,6 +133,7 @@ documentation = "https://jacksund.github.io/simmate/home/"
 simmate = "simmate.command_line.base_command:simmate_app"
 simmate-vasp = "simmate.apps.vasp.command_line.base_command:vasp_app"
 simmate-qe = "simmate.apps.quantum_espresso.command_line.base_command:qe_app"
+simmate-lab = "simmate.apps.lab_automation.command_line.base_command:lab_app"
 
 [tool.setuptools.packages.find]
 where = ["src"]

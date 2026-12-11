@@ -227,38 +227,8 @@
                     {% include "inventory_management/for_form/section_heading.html" with title="3. Location" %}
                     {% if state == "waiting" %}
                         <p class="text-muted mb-0">Complete the chemical and batch sections first.</p>
-                    {% elif state == "done" %}
-                        {# The selected location, in a compact card that is only as wide as it needs to be #}
-                        {% with path=component.selected_location_path %}
-                            <div class="card mx-auto text-center"
-                                 style="width: fit-content;
-                                        max-width: 100%;
-                                        min-width: min(20rem, 100%)">
-                                <div class="card-body">
-                                    <span class="badge bg-secondary">Storage location</span>
-                                    <h5 class="mt-2 mb-1">
-                                        {% for location in path %}
-                                            {% if forloop.last %}
-                                                {% foreign_key_link location open_in_new=True %}
-                                            {% else %}
-                                                <span class="text-muted">{{ location.name|default:location.display_id }} ›</span>
-                                            {% endif %}
-                                        {% endfor %}
-                                    </h5>
-                                    {% with location=path|last %}
-                                        <div class="small text-muted">
-                                            {{ location.storage_type|default:"--"|capfirst }}
-                                            {% if location.temperature_celsius is not None %}· {{ location.temperature_celsius }} °C{% endif %}
-                                        </div>
-                                    {% endwith %}
-                                    <div class="mt-3">
-                                        {% htmx_button method_name="clear_location" label="Change" icon="arrow-left" theme="outline-secondary" small=True grouped=True %}
-                                    </div>
-                                </div>
-                            </div>
-                        {% endwith %}
                     {% else %}
-                        {% include "inventory_management/container/location_picker.html" %}
+                        {% include "inventory_management/for_form/location_input.html" %}
                     {% endif %}
                 </div>
             {% endwith %}
