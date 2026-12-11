@@ -237,7 +237,6 @@ class SimmateSettings:
                     ],
                     "Lab Automation": [
                         "simmate.apps.lab_automation.components.StirringHotPlateComponent",
-                        "simmate.apps.lab_automation.components.StirringHotPlateReadingComponent",
                     ],
                     "Crystalline Catalogs": [
                         "simmate.apps.aflow.components.AflowPrototypeComponent",
@@ -291,6 +290,7 @@ class SimmateSettings:
                         "simmate.apps.chembl.components.ChemblDocumentComponent",
                         "simmate.apps.emolecules.components.EmoleculesSupplierOfferComponent",
                         "simmate.apps.evolution.components.SteadystateSourceComponent",
+                        "simmate.apps.lab_automation.components.StirringHotPlateReadingComponent",
                         "simmate.apps.price_catalog.components.PricePointComponent",
                         "simmate.website.workflow_explorer.components.IonicStepComponent",
                         "simmate.website.workflow_explorer.components.MigrationHopComponent",

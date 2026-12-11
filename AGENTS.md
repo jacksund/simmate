@@ -73,7 +73,7 @@ Apps follow a consistent (though optional) layout depending on their purpose (si
 - **`migrations/`**: Auto-generated database migration files.
 - **`workflows/`**: App-specific workflows. Classes must be imported in `workflows/__init__.py` (or listed in its `__all__`) to be discovered.
 - **`inputs/` & `outputs/`**: File I/O utilities for external codes.
-- **`error_handlers/`**: `ErrorHandler` implementations to detect and fix runtime errors.
+- **`error_handlers/`**: `ErrorHandler` implementations to detect and fix runtime errors (or `DeviceErrorHandler` for hardware failures of lab devices, in `apps/lab_automation/`).
 - **`command_line/`**: Custom CLI subcommands.
 - **`urls.py`, `views.py`, `templates/`**: Web UI components (Django/HTMX).
 - **`components/`**: HTMX-based UI components (via `simmate.website.htmx.components`).

@@ -1,15 +1,27 @@
+import csv
 import platform
 import threading
 import time
+from collections import deque
 from datetime import UTC, datetime
+from itertools import islice
+from pathlib import Path
 
 import requests
+from django.utils.text import slugify
 from gpiozero import BadPinFactory, DigitalOutputDevice, Motor
 
 from simmate.apps.lab_automation.controllers import Controller, TimeProportional
+from simmate.apps.lab_automation.error_handlers import (
+    HeatingWhileOff,
+    NotHeating,
+    NoValidTemperature,
+    StirringHotPlateErrorHandler,
+    SuddenTemperatureDrop,
+)
 from simmate.apps.lab_automation.sensors.temperature import DS18B20
 from simmate.config import settings
-from simmate.utils import handle_sigterm, logger
+from simmate.utils import get_directory, handle_sigterm, logger
 
 
 class StirringHotPlate:
@@ -46,6 +58,10 @@ class StirringHotPlate:
         plate.stop()
     ```
 
+    Each update also checks for hardware failures (e.g. the probe fell out of
+    the bath) using the `error_handlers`. When one is found, the heater turns off
+    and stays off until a new target temperature is set. The stirrer stays on.
+
     The wiring can also be saved in your simmate settings (keyed by the hot
     plate's name), so only the name is needed:
     ```yaml
@@ -56,13 +72,52 @@ class StirringHotPlate:
           heater_pin: 16
     ```
 
-    Or let the hot plate run its own control loop with `start`, which reports
-    to a Simmate server so its readings show up in the web UI (unless
-    `offline=True`). This is what `simmate-lab hotplate start` calls:
+    Or let the hot plate run its own control loop with `start`, which saves
+    its readings to CSV files and reports to a Simmate server so they show up
+    in the web UI (unless `offline=True`). This is what `simmate-lab hotplate
+    start` calls:
     ```python
     plate = StirringHotPlate("Hotplate 1")  # wiring from settings
     plate.start(temperature=50.0, stir_speed=0.5)
     ```
+    """
+
+    stir_ramp_time: float = 2
+    """
+    The time (in seconds) that the stirrer takes to go from stopped to full
+    speed. All speed changes are ramped at this rate because abrupt ones
+    (especially reversing at full speed) strain the motor & its driver and can
+    throw the stir bar.
+    """
+
+    max_unsent_readings: int = 100_000
+    """
+    The most readings to hold in memory while the server can't be reached (about
+    6 days of readings at the default `sync_interval`, or 35 MB). Past this, the
+    oldest ones are dropped and are only in the CSV files.
+    """
+
+    sync_batch_size: int = 1_000
+    """
+    The most readings to send to the server in one sync. This keeps each request
+    small after a long outage, because servers reject ones that are too large.
+    """
+
+    error_handlers: list[StirringHotPlateErrorHandler] = [
+        HeatingWhileOff(),
+        NoValidTemperature(),
+        SuddenTemperatureDrop(),
+        NotHeating(),
+    ]
+    """
+    The checks for hardware failures, with the most serious first. Once one of
+    them finds an error, only the ones before it are still checked.
+    """
+
+    history_length: float = 900
+    """
+    How long (in seconds) to keep each sample in `history`. This must be longer
+    than the time window of every error handler.
     """
 
     def __init__(
@@ -132,17 +187,33 @@ class StirringHotPlate:
                 "No GPIO backend found for gpiozero. On a Raspberry Pi, run "
                 "`simmate-lab setup` to install one."
             ) from error
+        # the time (in seconds) between each step when ramping the speed
+        self.stirrer.source_delay = 0.1
         self.heater = DigitalOutputDevice(heater_pin)
         self.temp_sensor = DS18B20(temp_sensor_id)
 
         self.stir_speed = 0
         """
-        The stirrer speed that was last set (from -1.0 to 1.0).
+        The stirrer speed that was last set (from -1.0 to 1.0). The motor may
+        still be ramping to it (its speed right now is `self.stirrer.value`).
         """
 
         self.temperature = None
         """
-        The temperature (in °C) from the latest `update`.
+        The temperature (in °C) from the latest `update`, or None if the probe
+        didn't give a valid reading.
+        """
+
+        self.history = deque()
+        """
+        A (time, temperature, heater_on) sample from each recent `update`, which
+        the `error_handlers` use. It restarts when the heater is turned on.
+        """
+
+        self.error = None
+        """
+        The hardware failure that turned the heater off, as a dictionary with the
+        `name` of its error handler and a `message`. None if there isn't one.
         """
 
         # Use TimeProportional for the heater since it's an SSR.
@@ -156,24 +227,37 @@ class StirringHotPlate:
 
     def set_stir_speed(self, speed: float):
         """
-        Sets the stirrer speed.
+        Sets the stirrer speed. The motor ramps to it in the background (see
+        `stir_ramp_time`), slowing to a stop first when changing direction.
 
         Args:
             speed: A value between -1.0 and 1.0. Positive values spin forward,
                 negative values spin backward. 0 stops the stirrer.
         """
+        if not -1 <= speed <= 1:
+            raise ValueError(f"Stirrer speed must be from -1.0 to 1.0, not {speed}")
         logger.info(f"Setting stirrer speed to {speed}")
         self.stir_speed = speed
-        if speed == 0:
-            self.stirrer.stop()
-        elif speed > 0:
-            self.stirrer.forward(speed)
-        else:
-            self.stirrer.backward(abs(speed))
+
+        step = self.stirrer.source_delay / self.stir_ramp_time
+
+        def ramp():
+            current = self.stirrer.value
+            while current != speed:
+                if current < speed:
+                    current = min(current + step, speed)
+                else:
+                    current = max(current - step, speed)
+                yield current
+
+        # gpiozero sets the motor to each value from a background thread. This
+        # also replaces any ramp that is still in progress.
+        self.stirrer.source = ramp()
 
     def set_temperature(self, temperature: float | None):
         """
-        Sets the target temperature for the hot plate.
+        Sets the target temperature for the hot plate. If the heater was off,
+        this also clears any `error`.
 
         Args:
             temperature: The target temperature in Celsius. None turns the
@@ -183,25 +267,35 @@ class StirringHotPlate:
             logger.info("Turning heater off (no target temperature)")
         else:
             logger.info(f"Setting target temperature to {temperature}°C")
+            if self.temp_controller.setpoint is None:
+                # The old samples are from before the heater was turned on, so
+                # they could set off the same error again. The history is
+                # replaced (not cleared) because this can be called from another
+                # thread while `update` is reading it.
+                self.history = deque()
+                self.error = None
         self.temp_controller.setpoint = temperature
 
-    def update(self) -> float:
+    def update(self) -> float | None:
         """
-        Updates the heater state based on the current temperature.
-        This should be called frequently in a loop to maintain stable
-        temperature control.
+        Updates the heater state based on the current temperature, and checks
+        for hardware failures (see `error_handlers`). This should be called
+        frequently in a loop to maintain stable temperature control.
 
         Returns:
-            The current temperature in Celsius.
+            The current temperature in Celsius, or None if the probe didn't give
+            a valid reading. The heater is off until it gives one again.
         """
-        current_temp, _ = self.temp_sensor.get_temperature()
-        self.temperature = current_temp
+        try:
+            self.temperature, _ = self.temp_sensor.get_temperature()
+        except RuntimeError:
+            self.temperature = None
 
-        # without a target temperature, the heater stays off
-        if self.temp_controller.setpoint is None:
+        # without a target or current temperature, the heater stays off
+        if self.temp_controller.setpoint is None or self.temperature is None:
             output = 0
         else:
-            output = self.temp_controller.eval(current_temp)
+            output = self.temp_controller.eval(self.temperature)
 
         if output > 0 and not self.heater.is_active:
             logger.info("Heater turned ON")
@@ -210,13 +304,34 @@ class StirringHotPlate:
             logger.info("Heater turned OFF")
             self.heater.off()
 
-        return current_temp
+        now = time.monotonic()
+        history = self.history
+        history.append((now, self.temperature, self.heater.is_active))
+        while history[0][0] < now - self.history_length:
+            history.popleft()
+
+        current_error = self.error  # the sync thread can clear this at any time
+        for handler in self.error_handlers:
+            if current_error and current_error["name"] == handler.name:
+                break  # only more serious errors can replace the current one
+            message = handler.check(self)
+            if message:
+                # This is set before the heater is turned off, so that the sync
+                # thread never sees a missing target without its error
+                self.error = dict(name=handler.name, message=message)
+                correction = handler.correct(self)
+                self.heater.off()
+                logger.error(f"{handler.name}: {message} {correction}")
+                break
+
+        return self.temperature
 
     def stop(self):
         """
-        Stops both the stirrer and the heater immediately.
+        Stops both the stirrer and the heater immediately (without ramping).
         """
         logger.info("Stopping stirrer and heater")
+        self.stirrer.source = None  # cancels any ramp in progress
         self.stirrer.stop()
         self.heater.off()
 
@@ -236,18 +351,31 @@ class StirringHotPlate:
         Simmate server. The server is set by `client.host` and `client.api_key`
         in your simmate settings.
 
-        Every `sync_interval`, the hot plate sends a reading to the server and
-        gets back its current targets. So changing the targets on the server
-        (e.g. `target_temperature` of the `StirringHotPlate` table) updates
-        the running hot plate, and setting its `shutdown_flag` stops it.
-        With `remote_control=False`, target changes from the server are
-        ignored, but the server can still stop the hot plate.
+        Every `sync_interval`, the hot plate takes a reading and saves it to a
+        CSV file. There is one file per day (by UTC date), and "Hotplate 1" has
+        its files in `~/simmate/lab_automation/stirring_hot_plates/hotplate-1/`.
+
+        The hot plate then sends the reading to the server and gets back its
+        current targets. So changing the targets on the server (e.g.
+        `target_temperature` of the `StirringHotPlate` table) updates the
+        running hot plate, and setting its `shutdown_flag` stops it. With
+        `remote_control=False`, target changes from the server are ignored, but
+        the server can still stop the hot plate.
 
         If the server can't be reached, the hot plate keeps running on its
-        current targets and keeps its readings until it reconnects.
+        current targets and keeps its readings (up to `max_unsent_readings`)
+        until it reconnects. Readings that are still unsent when the hot plate
+        stops are only in the CSV files.
+
+        If a hardware failure is found (see `error_handlers`), the heater turns
+        off but everything else keeps running. The server is told about it, and
+        the heater can be turned back on from there by setting a new target
+        temperature. With `offline=True` or `remote_control=False`, the hot
+        plate has to be restarted instead.
 
         With `offline=True`, nothing is sent to the server (and no server is
-        needed). Either way, the temperature is logged every 10 seconds.
+        needed), but readings are still saved to the CSV files. Either way, the
+        temperature is logged every 10 seconds.
 
         The hot plate is found on the server by its `name`, and it is created
         there if it is new.
@@ -259,15 +387,25 @@ class StirringHotPlate:
             total_time: The time (in seconds) to run before stopping. If
                 None, it runs until it is stopped.
             offline: Whether to run without a Simmate server. When True,
-                `sync_interval` and `remote_control` are not used.
-            sync_interval: The time (in seconds) between each sync with the
-                server. One reading is saved per sync.
+                `remote_control` is not used.
+            sync_interval: The time (in seconds) between each reading. Each
+                one is saved to the CSV file and then synced with the server
+                (unless `offline`).
             remote_control: Whether to apply target changes made on the
                 server. When False, the hot plate keeps the targets it was
                 started with.
             update_interval: The time (in seconds) between each update of
                 the heater control loop.
         """
+        # This comes first so that a bad folder fails before anything is started
+        # (names can have characters that aren't allowed in folders, like "/")
+        readings_dir = get_directory(
+            settings.config_directory
+            / "lab_automation"
+            / "stirring_hot_plates"
+            / slugify(self.name, allow_unicode=True)
+        )
+
         if not offline:
             server_url = settings.client.host.rstrip("/")
             session = requests.Session()
@@ -316,6 +454,7 @@ class StirringHotPlate:
                 )
         else:
             logger.info(f"Started '{self.name}' offline (nothing is sent to a server)")
+        logger.info(f"Saving readings to {readings_dir}")
 
         self.set_temperature(temperature)
         self.set_stir_speed(stir_speed)
@@ -323,32 +462,47 @@ class StirringHotPlate:
         self._ticks = 0
         self._heater_ticks = 0
         self._lost_connection = False
-        unsent_readings = []
+        self._failed_save = False
+        self.history = deque()
+        self.error = None
+        self._reported_error = None  # the last `error` that the server knows of
+        # drops the oldest readings once it is full
+        unsent_readings = deque(maxlen=self.max_unsent_readings)
         stop_event = threading.Event()
 
-        # The server is synced in a background thread so that a slow or failed
-        # request never pauses the heater control loop (e.g. leaving the
-        # heater on while waiting on a timeout).
-        if not offline:
+        # Readings are saved & synced in a background thread so that a slow disk
+        # or a slow/failed request never pauses the heater control loop (e.g.
+        # leaving the heater on while waiting on a timeout).
+        def sync_loop():
+            while not stop_event.wait(sync_interval):
+                reading = self._take_reading(readings_dir)
+                if offline:
+                    continue
+                unsent_readings.append(reading)
+                targets = self._sync(session, sync_url, unsent_readings, "Running")
+                if stop_event.is_set():
+                    return  # stopped during the sync, so don't apply targets
+                if not targets:
+                    continue  # server unreachable, so keep the current targets
+                if targets["shutdown_flag"]:
+                    logger.info("Stop requested by the server.")
+                    stop_event.set()
+                    return
+                if not remote_control:
+                    continue  # targets are only set on this device
+                # If an error was found during the sync, the server didn't know
+                # about it yet and may have sent back the target from before it.
+                # (the setpoint is checked first because `update` changes it last)
+                if (
+                    targets["target_temperature"] != self.temp_controller.setpoint
+                    and self.error is self._reported_error
+                ):
+                    self.set_temperature(targets["target_temperature"])
+                if targets["target_stir_speed"] != self.stir_speed:
+                    self.set_stir_speed(targets["target_stir_speed"])
 
-            def sync_loop():
-                while not stop_event.wait(sync_interval):
-                    targets = self._sync(session, sync_url, unsent_readings, "Running")
-                    if not targets:
-                        continue  # server unreachable, so keep the current targets
-                    if targets["shutdown_flag"]:
-                        logger.info("Stop requested by the server.")
-                        stop_event.set()
-                        return
-                    if not remote_control:
-                        continue  # targets are only set on this device
-                    if targets["target_temperature"] != self.temp_controller.setpoint:
-                        self.set_temperature(targets["target_temperature"])
-                    if targets["target_stir_speed"] != self.stir_speed:
-                        self.set_stir_speed(targets["target_stir_speed"])
-
-            sync_thread = threading.Thread(target=sync_loop, daemon=True)
-            sync_thread.start()
+        sync_thread = threading.Thread(target=sync_loop, daemon=True)
+        sync_thread.start()
 
         start_time = time.monotonic()
         last_log_time = 0
@@ -369,7 +523,10 @@ class StirringHotPlate:
                     self._heater_ticks += self.heater.is_active
 
                     if current_time - last_log_time >= 10:
-                        status_msg = f"Status: {self.temperature:.2f}°C"
+                        if self.temperature is None:
+                            status_msg = "Status: no valid temperature"
+                        else:
+                            status_msg = f"Status: {self.temperature:.2f}°C"
                         if total_time:
                             status_msg += f" ({elapsed_time:.1f}/{total_time}s)"
                         logger.info(status_msg)
@@ -382,34 +539,33 @@ class StirringHotPlate:
                 final_status = "Failed"
                 raise
             finally:
-                # turn off the hardware before anything else
+                # keep the sync thread from setting new targets, then turn off
+                # the hardware before anything else
+                stop_event.set()
                 self.stop()
+                sync_thread.join()
+                reading = self._take_reading(readings_dir)
                 if not offline:
-                    stop_event.set()
-                    sync_thread.join()
-                    self._sync(session, sync_url, unsent_readings, final_status)
-                    if unsent_readings:
-                        logger.warning(
-                            f"{len(unsent_readings)} readings could not be sent "
-                            "to the server."
-                        )
+                    unsent_readings.append(reading)
+                    # send everything that is left, unless the server is down
+                    while unsent_readings:
+                        if not self._sync(
+                            session, sync_url, unsent_readings, final_status
+                        ):
+                            logger.warning(
+                                f"{len(unsent_readings)} readings could not be "
+                                f"sent to the server. See {readings_dir} for all "
+                                "readings."
+                            )
+                            break
                 logger.info(f"'{self.name}' finished with status '{final_status}'.")
 
-    def _sync(
-        self,
-        session: requests.Session,
-        sync_url: str,
-        unsent_readings: list[dict],
-        status: str,
-    ) -> dict | None:
+    def _take_reading(self, readings_dir: Path) -> dict:
         """
-        Adds a new reading to `unsent_readings`, then sends all unsent
-        readings and the given status to the server. Used by `start`.
+        Takes a new reading and adds it to today's CSV file. Used by `start`.
 
         Returns:
-            The hot plate's current targets & `shutdown_flag` from the server,
-            or None if the server couldn't be reached (in which case the
-            readings are kept for the next sync).
+            The reading, in the format that the server expects.
         """
         # NOTE: the control loop may count a tick between these lines, which
         # only slightly skews the heater duty.
@@ -417,29 +573,73 @@ class StirringHotPlate:
         self._ticks = 0
         self._heater_ticks = 0
 
-        unsent_readings.append(
-            dict(
-                timestamp=datetime.now(UTC).isoformat(),
-                temperature=self.temperature,
-                target_temperature=self.temp_controller.setpoint,
-                stir_speed=self.stir_speed,
-                heater_duty=heater_duty,
-            )
+        now = datetime.now(UTC)
+        reading = dict(
+            timestamp=now.isoformat(timespec="milliseconds"),
+            temperature=self.temperature,
+            target_temperature=self.temp_controller.setpoint,
+            stir_speed=self.stir_speed,
+            heater_duty=heater_duty,
         )
+
+        # A bad disk (e.g. a full SD card) must not end the sync thread, because
+        # the heater would keep running without any way to stop it remotely.
+        try:
+            with open(readings_dir / f"{now.date()}.csv", "a", newline="") as file:
+                writer = csv.DictWriter(file, fieldnames=reading.keys())
+                if file.tell() == 0:  # new file
+                    writer.writeheader()
+                writer.writerow(reading)
+            self._failed_save = False
+        except OSError as error:
+            if not self._failed_save:
+                logger.warning(
+                    f"Failed to save a reading to {readings_dir} ({error}). The "
+                    "hot plate keeps running and will keep trying to save new ones."
+                )
+                self._failed_save = True
+
+        return reading
+
+    def _sync(
+        self,
+        session: requests.Session,
+        sync_url: str,
+        unsent_readings: deque[dict],
+        status: str,
+    ) -> dict | None:
+        """
+        Sends the oldest unsent readings (up to `sync_batch_size`) and the given
+        status to the server. Sent readings are removed from `unsent_readings`.
+        Used by `start`.
+
+        The current `error` is only sent when the server doesn't have it yet.
+        Otherwise, an old error could undo someone turning the heater back on.
+
+        Returns:
+            The hot plate's current targets & `shutdown_flag` from the server,
+            or None if the server couldn't be reached (in which case the
+            readings are kept for the next sync).
+        """
+        batch = list(islice(unsent_readings, self.sync_batch_size))
+        data = dict(status=status, readings=batch)
+        error = self.error  # this can change during the request
+        if error is not self._reported_error:
+            data["error"] = error
 
         try:
             response = session.post(
                 sync_url,
-                json=dict(status=status, readings=unsent_readings),
+                json=data,
                 timeout=10,
                 allow_redirects=False,
             )
             response.raise_for_status()
             targets = response.json()  # fails if we were sent to the login page
-        except requests.exceptions.RequestException as error:
+        except requests.exceptions.RequestException as exception:
             if not self._lost_connection:
                 logger.warning(
-                    f"Lost connection to the server ({error}). The hot plate "
+                    f"Lost connection to the server ({exception}). The hot plate "
                     "keeps running on its current targets and will send its "
                     "readings once it reconnects."
                 )
@@ -448,8 +648,11 @@ class StirringHotPlate:
 
         if self._lost_connection:
             logger.info(
-                f"Reconnected to the server and sent {len(unsent_readings)} readings."
+                f"Reconnected to the server. Sending {len(unsent_readings)} unsent "
+                "readings."
             )
             self._lost_connection = False
-        unsent_readings.clear()
+        for _ in batch:
+            unsent_readings.popleft()
+        self._reported_error = error
         return targets

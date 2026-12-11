@@ -1,4 +1,4 @@
-{# Folder-like picker for the container's storage location (styled like the dashboard's location browser). Expects `component` (the ContainerComponent). #}
+{# Folder-like picker for a storage location (styled like the dashboard's location browser). Expects `component` (with the LocationInput mixin). #}
 {# The user goes into a location, then either uses it or adds a new location inside of it. #}
 {# hx-target/include/swap are inherited by every hx-post button below, so the whole form re-renders #}
 {% url 'htmx:component_method' component.component_id 'open_location' as open_url %}

@@ -43,11 +43,11 @@ def start(
     ),
     offline: bool = typer.Option(
         False,
-        help="Run without a Simmate server. Nothing is recorded, but the temperature is still logged every 10 seconds.",
+        help="Run without a Simmate server. Readings are only saved to CSV files on this computer.",
     ),
     sync_interval: float = typer.Option(
         5,
-        help="Seconds between each sync with the server. One reading is saved per sync. Not used with --offline.",
+        help="Seconds between each reading. Each one is saved to a CSV file on this computer, then synced with the server (unless --offline).",
     ),
     remote_control: bool = typer.Option(
         True,
@@ -58,9 +58,11 @@ def start(
     Runs a stirring hot plate on this computer (e.g. a Raspberry Pi) until it
     is stopped (ctrl+c, `simmate-lab hotplate stop`, or --total-time).
 
-    Readings are sent to the server, and changes to the hot plate's targets
-    on the server are applied at the next sync (unless --no-remote-control
-    is given). With --offline, no server is used.
+    Readings are saved to CSV files on this computer (in
+    `~/simmate/lab_automation/stirring_hot_plates/`) and sent to the server.
+    Changes to the hot plate's targets on the server are applied at the next
+    sync (unless --no-remote-control is given). With --offline, no server is
+    used.
 
     The wiring can be saved in your settings so that only the name is needed:
 

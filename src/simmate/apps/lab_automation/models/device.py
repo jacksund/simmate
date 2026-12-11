@@ -42,6 +42,19 @@ class Device(DatabaseTable):
     (see `is_online`).
     """
 
+    error = table_column.CharField(max_length=75, blank=True, null=True)
+    """
+    The name of the hardware failure that the device last found (e.g.
+    "SuddenTemperatureDrop"), if it hasn't been cleared yet. These come from the
+    device's error handlers (see `simmate.apps.lab_automation.error_handlers`).
+    Unlike a "Failed" status, the device can still be running.
+    """
+
+    error_message = table_column.TextField(blank=True, null=True)
+    """
+    What went wrong and its possible causes, if there is an `error`.
+    """
+
     owner = table_column.ForeignKey(
         User,
         on_delete=table_column.PROTECT,
@@ -51,6 +64,18 @@ class Device(DatabaseTable):
     )
     """
     The user that last started the device.
+    """
+
+    location = table_column.ForeignKey(
+        "inventory_management.StorageLocation",
+        on_delete=table_column.SET_NULL,
+        related_name="+",
+        blank=True,
+        null=True,
+    )
+    """
+    Where the device is kept (e.g. a fume hood or bench), if known. This is set
+    from the web UI, rather than reported by the device.
     """
 
     computer_system = table_column.CharField(max_length=75, blank=True, null=True)

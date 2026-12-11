@@ -50,7 +50,8 @@ plate = StirringHotPlate(
     heater_pin=16,
 )
 
-# Set the target stirrer speed (-1.0 to 1.0, where negative spins backward)
+# Set the target stirrer speed (-1.0 to 1.0, where negative spins backward).
+# The motor ramps to it in the background.
 plate.set_stir_speed(0.5)
 
 # Set the target temperature in Celsius
@@ -59,14 +60,103 @@ plate.set_temperature(60.0)
 # Run the control loop to maintain temperature
 try:
     while True:
-        current_temp = plate.update()
-        print(f"Temperature: {current_temp:.1f} °C")
+        current_temp = plate.update()  # None if the probe isn't working
+        print(f"Temperature: {current_temp} °C")
 except KeyboardInterrupt:
     print("Stopping...")
 finally:
     # Always stop the device when finished
     plate.stop()
 ```
+
+Speed changes are gradual, because abrupt ones (especially reversing at full
+speed) strain the motor and can throw the stir bar. By default, the stirrer takes
+2 seconds to go from stopped to full speed, so a full reversal takes 4 seconds.
+Change `plate.stir_ramp_time` to adjust this. `plate.stop()` skips the ramp and
+cuts the motor immediately.
+
+### Error handling
+
+While it runs, the hot plate checks for hardware failures using error handlers.
+These are like the error handlers of workflows, and they are named after what the
+hot plate can see going wrong. Several causes often look the same. For example, a
+hot plate that is unplugged and a probe that isn't in the bath both look like a
+heater that does nothing.
+
+| Error | Found when | Possible causes |
+| --- | --- | --- |
+| `HeatingWhileOff` | The heater is off for 10 minutes, but the temperature rises by at least 2.5 °C in each half of that time | Relay (SSR) stuck on, or an exothermic reaction |
+| `NoValidTemperature` | The probe gives no valid reading for 10 seconds | Probe unplugged or broken, or its wiring is loose or shorted |
+| `SuddenTemperatureDrop` | The temperature falls by at least 10 °C within a minute | Probe fell out of the bath, bath spilled, or a lot of cold liquid was added |
+| `NotHeating` | The heater is on for at least 90% of 10 minutes, but the temperature rises by less than 2 °C | Hot plate unplugged or turned off, relay broken, probe not in the bath, or bath too large |
+
+When an error is found, **the heater turns off and stays off**. The stirrer and
+readings keep going. If the hot plate is [tracked by a
+server](#tracking-with-a-simmate-server), the error is also shown in the web UI
+and emailed to the hot plate's owner (if [email is set up on the
+server](../../full_guides/website/setup_and_config.md#email-settings)).
+
+To clear an error, fix the problem and then turn the heater back on with the hot
+plate's controls in the web UI (or with `plate.set_temperature(...)` in Python).
+With `--offline` or `--no-remote-control`, restart the hot plate instead.
+
+!!! danger
+    The Pi can't cut the power if the hot plate's relay is stuck on, which is how
+    relays (SSRs) usually fail. For `HeatingWhileOff`, unplug the hot plate from
+    the wall. This error also takes over 10 minutes to show up, so don't rely on
+    it for safety. Add a separate thermal cutoff to any hot plate that runs
+    unattended.
+
+Some things to keep in mind:
+
+- The checks can have false alarms. Melting a large solid or ice bath can look
+  like `NotHeating`, because the temperature stays flat while it melts.
+- A probe that falls out of a bath near room temperature may not drop by 10 °C. It
+  is then found by `NotHeating`, after about 10 minutes.
+- Stirring failures can't be found, because the motor doesn't report its speed.
+
+#### Changing the checks
+
+The limits are attributes of each handler, so they can be changed with a subclass.
+To add a new check, write a `check` method that returns a message when something is
+wrong. Then list the handlers to use, with the most serious first:
+
+```python
+from simmate.apps.lab_automation.devices import StirringHotPlate
+from simmate.apps.lab_automation.error_handlers import (
+    HeatingWhileOff,
+    NotHeating,
+    NoValidTemperature,
+    StirringHotPlateErrorHandler,
+    SuddenTemperatureDrop,
+)
+
+
+class SlowNotHeating(NotHeating):
+    window = 1200  # 20 minutes, for very large baths
+
+
+class TooHot(StirringHotPlateErrorHandler):
+    max_temperature = 100
+
+    def check(self, device) -> str | None:
+        if device.temperature and device.temperature > self.max_temperature:
+            return f"The bath is over {self.max_temperature} °C."
+
+
+class MyHotPlate(StirringHotPlate):
+    history_length = 1500  # must be longer than the longest window
+    error_handlers = [
+        HeatingWhileOff(),
+        TooHot(),
+        NoValidTemperature(),
+        SuddenTemperatureDrop(),
+        SlowNotHeating(),
+    ]
+```
+
+Other types of devices can have their own handlers by inheriting from
+`DeviceErrorHandler`.
 
 ### Tracking with a Simmate server
 
@@ -116,18 +206,22 @@ current targets. If a target is left out, the heater stays off and the stirrer
 stays still.
 
 To run the hot plate without a server (e.g. for testing the wiring), add
-`--offline`. Nothing is recorded, but the temperature is still logged every 10
-seconds.
+`--offline`. Readings are then only saved to [CSV files on the
+Pi](#csv-files-on-the-pi).
 
 **3. Change targets or stop it.** Changes to the hot plate's `target_temperature`
 or `target_stir_speed` on the server are picked up at the next sync. The easiest
 way to change them is from the hot plate's card in the web UI (on the Lab
-Automation dashboard or the hot plate's own page). For its owner, or a
-superuser, the card has a **Controls** button that opens a sidebar with heater
-and stirrer switches, a target temperature, and a stir speed and direction.
-This button only shows while the hot plate is online with remote control on.
-The card's **Stop Hot Plate** button works even with remote control off. To
-stop it from the command line on any computer:
+Automation dashboard or the hot plate's own page). While it is running, its
+owner (or a superuser) sees a **Controls** button that opens a sidebar with
+heater and stirrer switches, a target temperature, and a stir speed and
+direction. Only the switches turn the heater and stirrer on. While one is off,
+its temperature or speed is just what it will start with. These controls are
+locked while the hot plate is offline or has remote control off.
+
+The sidebar also has a **Power Off** button, which works even when the other
+controls are locked. It ends the program on the Pi, so the hot plate can only be
+started again from there. To do the same from the command line on any computer:
 
 ```bash
 simmate-lab hotplate stop "Hotplate 1"
@@ -142,24 +236,73 @@ started with, and the server's targets are overwritten with the hot plate's at
 every sync. It is still tracked as usual, and it can still be stopped from the
 server.
 
+#### Setting its location
+
+A hot plate can be linked to one of the storage locations from the Inventory
+Management app (e.g. a fume hood or bench). This is optional. To set it, open the
+hot plate's page (**Details** on its card) and click **Update** at the top (staff
+only). The location is then shown on the hot plate's card and page, and the hot
+plate is listed in the **Equipment** tab of that location's page.
+
+Locations are only set in the web UI, so moving a hot plate doesn't need any
+changes on the Pi.
+
 #### What gets recorded
 
 Each device has a row in the **Stirring Hot Plates** table with its wiring,
-targets, owner, and status. Its `updated_at` is its heartbeat, so a device that
+targets, owner, status, and current [error](#error-handling) (if any). Its `updated_at` is its heartbeat, so a device that
 is still marked as running but hasn't synced in over a minute shows as
 **Offline**.
 
 Readings go to the **Stirring Hot Plate Readings** table. Each one has the
 temperature, target temperature, stir speed, and heater duty (the fraction of
-time the heater was on since the previous reading). Readings can be downloaded
-from the data explorer with `?format=csv`.
+time the heater was on since the previous reading). This table isn't listed on the
+data explorer's home page, so open it with **All Readings** on the hot plate's
+page. Readings can be downloaded from there with `?format=csv`.
+
+#### CSV files on the Pi
+
+The Pi also saves every reading to its own disk, including with `--offline`.
+Each hot plate has a folder with one CSV file per day (by UTC date):
+
+```text
+~/simmate/lab_automation/stirring_hot_plates/
+└── hotplate-1/
+    ├── 2026-12-10.csv
+    └── 2026-12-11.csv
+```
+
+The columns are the same as in the **Stirring Hot Plate Readings** table:
+`timestamp` (in UTC), `temperature`, `target_temperature`, `stir_speed`, and
+`heater_duty`. To load a day of readings:
+
+```python
+from pathlib import Path
+
+import polars
+
+folder = Path.home() / "simmate/lab_automation/stirring_hot_plates/hotplate-1"
+df = polars.read_csv(
+    folder / "2026-12-11.csv",
+    try_parse_dates=True,
+    infer_schema_length=None,
+)
+```
+
+Each file is about 1 MB for a full day. Files are never deleted
+automatically, so clear out old ones if the Pi runs low on space.
 
 #### When the server can't be reached
 
 The hot plate keeps running on its current targets and holds on to its
-readings. Once it reconnects, it sends them all with their original
-timestamps. While it is offline, it can't be stopped through the server, so
-use `ctrl+c` on the Pi.
+readings. Once it reconnects, it sends them with their original timestamps, up
+to 1,000 per sync. While it is offline, it can't be stopped through the server,
+so use `ctrl+c` on the Pi.
+
+Unsent readings are held in memory, up to 100,000 of them (about 6 days). After
+that, the oldest ones are dropped. Dropped readings, and any that are still
+unsent when the hot plate stops, never reach the server, but they are still in
+the [CSV files on the Pi](#csv-files-on-the-pi).
 
 From Python, `simmate-lab hotplate start` is the same as:
 

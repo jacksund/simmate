@@ -5,6 +5,9 @@
             {% include "data_explorer/for_view/tab_link.html" with target="overview-section" icon="house-door" label="Overview" active=True %}
             {% include "data_explorer/for_view/tab_link.html" with target="sub-locations-section" icon="diagram-3" label="Sub-locations" count=sub_locations__count %}
             {% include "data_explorer/for_view/tab_link.html" with target="containers-section" icon="box-seam" label="Containers" count=containers__count %}
+            {% if hot_plates is not None %}
+                {% include "data_explorer/for_view/tab_link.html" with target="equipment-section" icon="thermometer-high" label="Equipment" count=hot_plates|length %}
+            {% endif %}
             <li class="nav-item ms-auto align-self-center">{% include "data_explorer/for_view/update_button.html" %}</li>
         </ul>
         <div class="tab-content">
@@ -36,6 +39,19 @@
                     <small>No containers are stored in this location (or any inside it).</small>
                 {% endif %}
             </div>
+            {# Lab devices in this location, or any location inside it #}
+            {% if hot_plates is not None %}
+                <div class="tab-pane" id="equipment-section">
+                    {% if hot_plates %}
+                        {% if sub_locations__count %}
+                            <p class="small text-muted">Includes the equipment in all {{ sub_locations__count|intcomma }} locations inside this one.</p>
+                        {% endif %}
+                        {% include "lab_automation/stirring_hot_plate/table.html" with entries=hot_plates %}
+                    {% else %}
+                        <small>No equipment is kept in this location (or any inside it).</small>
+                    {% endif %}
+                </div>
+            {% endif %}
         </div>
     </div>
 {% endblock %}

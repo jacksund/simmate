@@ -86,41 +86,66 @@ class DS18B20:
             self._file_handle.close()
             self._file_handle = None
 
-    def get_temperature(self, wait_for_valid: bool = True):
+    def get_temperature(self, timeout: float = 2) -> tuple[float, float]:
         """
         Reads and parses the raw temperature data, converting it to Celsius
         and Fahrenheit. If the device file is closed, it will briefly open
         it to take the reading and then close it again.
+
+        Args:
+            timeout: The time (in seconds) to keep retrying when the probe gives
+                an invalid reading. This is a minimum, because each read takes
+                up to a second and is never cut short.
+
+        Returns:
+            The temperature in Celsius and in Fahrenheit.
+
+        Raises:
+            RuntimeError: If there is no valid reading within the timeout (e.g.
+                the probe is unplugged, broken, or has a loose wire).
         """
         # Track if we need to close the file after this capture
         was_closed = self._file_handle is None
-        if was_closed:
-            self.open()
+        end_time = time.monotonic() + timeout
 
         try:
-            # Reads raw temperature data from the sensor
-            self._file_handle.seek(0)
-            lines = self._file_handle.readlines()
+            if was_closed:
+                self.open()
 
-            # In some cases, we need to wait for a valid temperature reading
-            while wait_for_valid and (not lines or lines[0].strip()[-3:] != "YES"):
-                time.sleep(0.2)
+            while True:
+                # Reads raw temperature data from the sensor, which looks like:
+                #   72 01 4b 46 7f ff 0e 10 57 : crc=57 YES
+                #   72 01 4b 46 7f ff 0e 10 57 t=23125
+                # This is empty if the probe didn't respond.
                 self._file_handle.seek(0)
                 lines = self._file_handle.readlines()
 
-            if not lines or len(lines) < 2:
-                raise RuntimeError(f"Failed to read temperature from {self.device_id}")
+                if len(lines) >= 2 and lines[0].strip().endswith("YES"):
+                    raw_bytes = lines[0].split()[:9]
+                    # Some bad readings still pass the checksum ("YES"):
+                    # 1. All zeros (0 °C) when the data wire is shorted to
+                    #    ground. A real 0 °C has other bytes that aren't zero.
+                    is_shorted = set(raw_bytes) == {"00"}
+                    # 2. The probe's startup value (85 °C) after it lost power,
+                    #    or 127.94 °C when it doesn't get enough. Both have 0c
+                    #    as the 7th byte, unlike a real 85 °C.
+                    is_power_fault = raw_bytes[6] == "0c" and raw_bytes[:2] in (
+                        ["50", "05"],
+                        ["ff", "07"],
+                    )
+                    if not is_shorted and not is_power_fault and "t=" in lines[1]:
+                        temp_c = float(lines[1].split("t=")[1]) / 1000.0
+                        temp_f = temp_c * 9.0 / 5.0 + 32.0
+                        return temp_c, temp_f
 
-            equals_pos = lines[1].find("t=")
-            if equals_pos != -1:
-                temp_string = lines[1][equals_pos + 2 :]
-                temp_c = float(temp_string) / 1000.0  # Convert to Celsius
-                temp_f = temp_c * 9.0 / 5.0 + 32.0  # Convert to Fahrenheit
-                return temp_c, temp_f
-            else:
-                raise RuntimeError(
-                    f"Could not parse temperature data from {self.device_id}"
-                )
+                if time.monotonic() >= end_time:
+                    raise RuntimeError(f"No valid temperature from {self.device_id}")
+                time.sleep(0.2)
+
+        except OSError as error:  # e.g. the probe was unplugged during the read
+            raise RuntimeError(
+                f"Failed to read temperature from {self.device_id}"
+            ) from error
 
         finally:
             if was_closed:

@@ -22,6 +22,10 @@ temp_c, temp_f = sensor.get_temperature()
 print(f"Current Temperature: {temp_c}°C")
 ```
 
+If the probe doesn't give a valid reading within 2 seconds (e.g. it is unplugged or
+has a loose wire), `get_temperature` raises a `RuntimeError`. Use `timeout` to
+change how long it keeps trying.
+
 ### Logging to CSV
 
 You can log temperature data directly to a CSV file for long-term monitoring.

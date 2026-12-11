@@ -5,6 +5,7 @@
     {% table_header "target_temperature" "Target Temp (°C)" min_width=125 %}
     {% table_header "target_stir_speed" "Target Stir Speed" min_width=125 %}
     {% table_header "remote_control" min_width=125 %}
+    {% table_header "location__name" "Location" min_width=220 %}
     {% table_header "computer_system" "Computer" min_width=150 %}
     {% table_header "owner__username" "Owner" min_width=125 %}
     {% table_header "updated_at" "Last Seen" min_width=150 %}
@@ -21,6 +22,7 @@
     </td>
     <td>{{ entry.target_stir_speed|floatformat:"-2" }}</td>
     <td>{{ entry.remote_control|yesno:"On,Off" }}</td>
+    <td>{% foreign_key_link entry.location "name" %}</td>
     <td>{{ entry.computer_system|default:"--" }}</td>
     <td>{{ entry.owner.username|default:"--" }}</td>
     <td>{{ entry.updated_at|date:"Y-m-d H:i" }}</td>

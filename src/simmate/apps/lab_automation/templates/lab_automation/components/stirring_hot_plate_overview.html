@@ -1,0 +1,26 @@
+{% extends "htmx/form_base.html" %}
+{% block form %}
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+        <div>
+            <h3 class="fw-semibold text-break mb-1">{{ hot_plate.name }}</h3>
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                {% include "lab_automation/device_status.html" with device=hot_plate %}
+                <span class="small text-muted">Last seen {{ hot_plate.updated_at|naturaltime }}</span>
+            </div>
+        </div>
+        <div>{% include "lab_automation/stirring_hot_plate/for_view/controls_button.html" %}</div>
+    </div>
+    {% include "lab_automation/device_error.html" with device=hot_plate %}
+    <div class="row g-3">
+        <div class="col-12 col-lg-6">
+            <div class="card h-100 shadow-sm border-light-subtle">
+                <div class="card-body">{% include "lab_automation/stirring_hot_plate/for_view/temperature_panel.html" %}</div>
+            </div>
+        </div>
+        <div class="col-12 col-lg-6">
+            <div class="card h-100 shadow-sm border-light-subtle">
+                <div class="card-body">{% include "lab_automation/stirring_hot_plate/for_view/stir_speed_panel.html" %}</div>
+            </div>
+        </div>
+    </div>
+{% endblock %}

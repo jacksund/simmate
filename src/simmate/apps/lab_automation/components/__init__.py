@@ -8,5 +8,6 @@ from .stirring_hot_plate import (
     StirringHotPlateCardComponent,
     StirringHotPlateComponent,
     StirringHotPlateControlsComponent,
+    StirringHotPlateOverviewComponent,
     StirringHotPlateReadingComponent,
 )

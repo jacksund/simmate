@@ -20,8 +20,8 @@ class StirringHotPlate(Device):
 
     @classmethod
     def get_web_queryset(cls):
-        # the device table shows each owner (one query, not one per row)
-        return cls.objects.select_related("owner")
+        # the device table shows each owner & location (one query, not one per row)
+        return cls.objects.select_related("owner", "location")
 
     # -------------------------------------------------------------------------
 

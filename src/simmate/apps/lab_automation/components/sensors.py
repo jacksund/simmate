@@ -15,6 +15,7 @@ def get_sensor_figure(
     decimals: int = 1,
     target: float = None,
     value_range: tuple[float, float] = None,
+    height: int = 160,
 ) -> go.Figure:
     """
     Builds the small history chart shown on sensor cards, with an optional
@@ -29,6 +30,7 @@ def get_sensor_figure(
         target: The value to draw a dotted line at, if any.
         value_range: The y-axis range. When given, the area under the line
             is also filled.
+        height: The height of the chart in pixels.
 
     Returns:
         The plotly figure.
@@ -52,7 +54,7 @@ def get_sensor_figure(
         )
     style_dashboard_figure(figure)
     figure.update_layout(
-        height=160,
+        height=height,
         margin=dict(t=5, r=5, l=40, b=25),
         font=dict(size=11),
         showlegend=False,

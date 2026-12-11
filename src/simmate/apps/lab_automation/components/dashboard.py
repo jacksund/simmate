@@ -277,7 +277,8 @@ class LabDashboardComponent(HtmxComponent):
     @staticmethod
     def get_device_alerts(hot_plates: list[StirringHotPlate]) -> list[dict]:
         """
-        Flags devices that failed or stopped reporting while running.
+        Flags devices that found a hardware failure, failed, or stopped reporting
+        while running.
 
         Returns:
             A list of dictionaries with a `level` (bootstrap color), `icon`,
@@ -285,6 +286,15 @@ class LabDashboardComponent(HtmxComponent):
         """
         alerts = []
         for hot_plate in hot_plates:
+            if hot_plate.error:
+                alerts.append(
+                    {
+                        "level": "danger",
+                        "icon": "bi-exclamation-triangle",
+                        "message": f"{hot_plate.name}: {hot_plate.error_message}",
+                        "url": hot_plate.get_absolute_url(),
+                    }
+                )
             if hot_plate.status == "Failed":
                 alerts.append(
                     {

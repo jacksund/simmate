@@ -1,8 +1,10 @@
 from django.contrib.auth.decorators import login_required
+from django.core.mail import EmailMessage
 from django.http import JsonResponse
 from django.shortcuts import render
 from django.utils.dateparse import parse_datetime
 
+from simmate.config import settings
 from simmate.website.utils import api_view
 
 from .models import StirringHotPlate, StirringHotPlateReading
@@ -76,6 +78,8 @@ def start_stirring_hot_plate(request):
     hot_plate.target_stir_speed = data.get("target_stir_speed", 0)
     hot_plate.remote_control = data.get("remote_control", True)
     hot_plate.status = "Running"
+    hot_plate.error = None
+    hot_plate.error_message = None
     hot_plate.shutdown_flag = False
     hot_plate.owner = request.user
     hot_plate.save()
@@ -95,6 +99,10 @@ def sync_stirring_hot_plate(request, hot_plate_id: int):
     targets sent back. Instead, its saved targets are overwritten with the
     ones the device is actually using (from its latest reading).
 
+    When the hot plate finds a hardware failure, it turns its heater off and
+    sends an "error" with its next sync. This clears the target temperature and
+    emails the owner. The heater then stays off until a new target is set.
+
     Expects JSON data:
     {
         "status": "Running",  (or "Stopped" / "Failed" on its final sync)
@@ -107,7 +115,11 @@ def sync_stirring_hot_plate(request, hot_plate_id: int):
                 "heater_duty": 0.35
             },
             ...
-        ]
+        ],
+        "error": {  (only when it changed since the last sync, or null if cleared)
+            "name": "SuddenTemperatureDrop",
+            "message": "The temperature fell from 60.1 to 41.5 °C in ..."
+        }
     }
     """
     if not request.user.is_staff and not request.user.is_superuser:
@@ -150,7 +162,40 @@ def sync_stirring_hot_plate(request, hot_plate_id: int):
         hot_plate.target_stir_speed = readings[-1].get("stir_speed") or 0
         update_fields += ["target_temperature", "target_stir_speed"]
 
+    is_new_error = False
+    if "error" in request.data:
+        error = request.data["error"]
+        if error:
+            # a device sends its error again if it never got our response
+            is_new_error = error["name"] != hot_plate.error
+            hot_plate.error = error["name"]
+            hot_plate.error_message = error["message"]
+            # otherwise, we'd tell the device to turn its heater back on
+            hot_plate.target_temperature = None
+            update_fields += ["target_temperature"]
+        else:
+            hot_plate.error = None
+            hot_plate.error_message = None
+        update_fields += ["error", "error_message"]
+
     hot_plate.save(update_fields=update_fields)
+
+    if is_new_error and hot_plate.owner and hot_plate.owner.email:
+        url = request.build_absolute_uri(hot_plate.get_absolute_url())
+        email = EmailMessage(
+            subject=(
+                f"{settings.website.email.subject_prefix}"
+                f"{hot_plate.name} needs attention ({hot_plate.error})"
+            ),
+            body=(
+                f"{hot_plate.error_message}\n\n"
+                f"{hot_plate.name} no longer has a target temperature. Once this "
+                "is fixed, turn its heater back on from its controls (or restart "
+                f"it, if remote control is off): {url}"
+            ),
+            to=[hot_plate.owner.email],
+        )
+        email.send(fail_silently=True)
 
     return JsonResponse(
         {
