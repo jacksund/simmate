@@ -626,50 +626,52 @@ def htmx_file_upload(
     return locals()
 
 
-@register.inclusion_tag("htmx/plotly_figure.html", takes_context=True)
+@register.simple_tag
 def htmx_plotly_figure(
-    context: dict,
     figure: Figure,
     div_id: str = None,
-    stream_method: str = "get_new_data",
-    stream_interval: int = None,
-    max_points: int = 10000,
     show_modebar: bool = True,
-):
+) -> str:
     """
     Converts a plotly figure object to an html element for the frontend.
-    Optionally supports streaming new data dynamically via htmx.
-    """
-    component = context.get("component")
-    if not div_id and component and stream_interval:
-        # Give a fallback stable ID based on the component if streaming.
-        # Otherwise, we want a random ID so Plotly natively reconstructs toolbars on full swaps
-        div_id = f"{component.component_id}-plotly"
 
+    By default, the div gets a random id so that plotly rebuilds the figure
+    (and its toolbar) whenever htmx swaps it in. For live charts that keep
+    their zoom while updating, use `htmx_live_chart` instead.
+    """
     figure_html = figure.to_html(
         full_html=False,
         include_plotlyjs=False,
         div_id=div_id,
         config=None if show_modebar else {"displayModeBar": False},
     )
+    return mark_safe(figure_html)
 
-    # The htmx_post template tag expects a python dictionary for method_kwargs.
-    # It internally calls urllib.parse.urlencode() to serialize these arguments
-    # into URL query parameters for the POST request, so we must build the dictionary here
-    # rather than passing a string directly in the html template.
-    method_kwargs = {
-        "fetch_method": stream_method,
-        "div_id": div_id,
-        "max_points": max_points,
-    }
 
+@register.inclusion_tag("htmx/live_chart.html", takes_context=True)
+def htmx_live_chart(context: dict, name: str):
+    """
+    Displays one of the component's live time-series charts, along with
+    buttons to jump to a window of time (1h, 1d, etc.). The component must use
+    the `LiveCharts` mixin, which sets up and updates the chart.
+    """
+    chart = context["live_charts"][name]
+    if not chart.get("figure"):
+        # the browser already has the chart, which htmx keeps in place
+        return {"chart": chart}
+
+    figure_html = chart["figure"].to_html(
+        full_html=False,
+        include_plotlyjs=False,
+        # double-clicking shows all of the data (instead of the first range
+        # shown, which is out of date once the chart moves along)
+        config={"displayModeBar": False, "doubleClick": "autosize"},
+    )
     return {
-        "context": context,
-        "component": component,
+        "component": context["component"],
+        "name": name,
+        "chart": chart,
         "figure_html": mark_safe(figure_html),
-        "stream_interval": stream_interval,
-        "trigger": f"every {stream_interval}s" if stream_interval else None,
-        "method_kwargs": method_kwargs,
     }
 
 

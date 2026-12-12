@@ -1,2 +1,2 @@
 from .base import HtmxComponent
-from .mixins import MoleculeInput, StructureInput, UserInput
+from .mixins import LiveCharts, MoleculeInput, StructureInput, UserInput

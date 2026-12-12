@@ -124,7 +124,7 @@ The web interface is built with Django and HTMX.
 - **`data_explorer/`**: App for searching and exploring database tables. Per-table write access is set by overriding `TableComponent.has_permission()` (checked on mount); hide buttons with the `{% user_can %}` template tag. Entry pages build their tab bar with `data_explorer/for_view/tab_link.html` (count badges) and put `data_explorer/for_view/update_button.html` at the bar's right end.
 - **`workflow_explorer/`**: App for submitting workflows and viewing results/analytics.
 - **`compute_management/`**: Compute dashboard, WorkItem/Worker tables, and routes for the worker REST API (served at `/apps/compute/`; views live in `compute/api/`).
-- **`htmx/`**: Base classes and utilities for HTMX-based components.
+- **`htmx/`**: Base classes and utilities for HTMX-based components (e.g. the `LiveCharts` mixin for live time-series charts that update without redrawing).
 
 ## Workflows and Execution (`src/simmate/workflows/` & `src/simmate/compute/`)
 

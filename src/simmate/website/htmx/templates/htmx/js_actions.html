@@ -1,1 +1,2 @@
-<script>runJsonActions({{ actions|safe }});</script>
+{# Waits until htmx has finished swapping in the component (e.g. put back its hx-preserve elements) before running the actions #}
+<script>setTimeout(() => runJsonActions({{ actions|safe }}));</script>

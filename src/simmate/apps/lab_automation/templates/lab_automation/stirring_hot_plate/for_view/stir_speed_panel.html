@@ -1,4 +1,4 @@
-{# A hot plate's current stir speed, target, and recent history. Used within the `StirringHotPlateCardComponent` templates #}
+{# A hot plate's current stir speed, target, and history. Used within the `StirringHotPlateCardComponent` templates #}
 <div class="d-flex align-items-center justify-content-between mb-2">
     <span class="text-muted small fw-semibold text-uppercase">
         <i class="bi bi-arrow-repeat me-1" style="color: #6f42c1"></i>Stir Speed
@@ -19,8 +19,4 @@
         {% endif %}
     </span>
 </div>
-{% if current_stir_speed is not None %}
-    {% htmx_plotly_figure stir_speed_figure show_modebar=False %}
-{% else %}
-    <div class="text-center text-muted small py-5">No readings in the last hour</div>
-{% endif %}
+{% htmx_live_chart "stir_speed" %}

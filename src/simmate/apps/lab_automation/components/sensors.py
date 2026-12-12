@@ -8,10 +8,10 @@ from simmate.website.htmx.components.utils import style_dashboard_figure
 
 
 def get_sensor_figure(
-    x: list[datetime],
-    y: list[float],
     color: str,
     units: str,
+    x: list[datetime] = None,
+    y: list[float] = None,
     decimals: int = 1,
     target: float = None,
     value_range: tuple[float, float] = None,
@@ -22,14 +22,16 @@ def get_sensor_figure(
     dotted line at the `target` value.
 
     Args:
-        x: The time of each reading.
-        y: The value of each reading.
         color: The hex color of the line (e.g. "#dc3545").
         units: The units shown when hovering over a reading.
+        x: The time of each reading. Leave empty for live charts, which get
+            their data from the `LiveCharts` mixin.
+        y: The value of each reading.
         decimals: The number of decimals shown when hovering over a reading.
         target: The value to draw a dotted line at, if any.
-        value_range: The y-axis range. When given, the area under the line
-            is also filled.
+        value_range: The range that the y-axis always includes, which grows
+            to fit any readings outside of it. When given, the area under the
+            line is also filled.
         height: The height of the chart in pixels.
 
     Returns:
@@ -59,7 +61,7 @@ def get_sensor_figure(
         font=dict(size=11),
         showlegend=False,
         xaxis=dict(showgrid=False),
-        yaxis=dict(range=value_range),
+        yaxis=dict(autorangeoptions=dict(include=value_range)),
     )
     return figure
 
@@ -93,7 +95,8 @@ class SimulatedSensorComponent(HtmxComponent):
     noise: float = 0.5
     value_range: tuple[float, float] = None
     """
-    Readings are clipped to this range. Also used as the chart's y-axis range.
+    Readings are clipped to this range, which the chart's y-axis also always
+    includes.
     """
     nominal_range: tuple[float, float] = None
     """

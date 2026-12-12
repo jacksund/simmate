@@ -1,4 +1,4 @@
-{# A hot plate's current temperature, target, and recent history. Used within the `StirringHotPlateCardComponent` templates #}
+{# A hot plate's current temperature, target, and history. Used within the `StirringHotPlateCardComponent` templates #}
 <div class="d-flex align-items-center justify-content-between mb-2">
     <span class="text-muted small fw-semibold text-uppercase">
         <i class="bi bi-thermometer-high me-1" style="color: #dc3545"></i>Temperature
@@ -19,9 +19,4 @@
         {% endif %}
     </span>
 </div>
-{# the latest reading has no temperature when the probe isn't working #}
-{% if has_readings %}
-    {% htmx_plotly_figure temperature_figure show_modebar=False %}
-{% else %}
-    <div class="text-center text-muted small py-5">No readings in the last hour</div>
-{% endif %}
+{% htmx_live_chart "temperature" %}

@@ -1,19 +1,22 @@
 from datetime import timedelta
 
+import plotly.graph_objects as go
+from django.db.models import F, QuerySet
 from django.utils import timezone
 
 from simmate.apps.inventory_management.components.location import LocationInput
 from simmate.website.data_explorer.components import TableComponent
-from simmate.website.htmx.components import HtmxComponent
+from simmate.website.htmx.components import HtmxComponent, LiveCharts
 
 from ..models import StirringHotPlate, StirringHotPlateReading
 from .sensors import get_sensor_figure
 
 
-class StirringHotPlateCardComponent(HtmxComponent):
+class StirringHotPlateCardComponent(LiveCharts, HtmxComponent):
     """
     A live card for a single stirring hot plate, showing its status, targets,
-    and charts of its temperature & stir speed over the last hour.
+    and charts of its temperature & stir speed. The charts start on the last
+    hour, and older readings load as the user scrolls back (see `LiveCharts`).
 
     While it is running, the hot plate's owner (or a superuser) also gets a
     button that opens its controls in a sidebar
@@ -31,15 +34,46 @@ class StirringHotPlateCardComponent(HtmxComponent):
     `{% htmx_component "stirring-hot-plate-card-component" hot_plate_id=1 %}`
     """
 
-    history: timedelta = timedelta(hours=1)
-    """
-    How far back the charts go.
-    """
-
     chart_height: int = 160
     """
     The height of each chart in pixels.
     """
+
+    live_charts = {
+        "temperature": ["temperature", "target_temperature"],
+        "stir_speed": ["stir_speed_percent"],
+    }
+
+    def get_live_chart_queryset(self, name: str) -> QuerySet:
+        # stir speeds are stored from -1 to 1, but shown as percentages
+        return StirringHotPlateReading.objects.filter(
+            hot_plate_id=self.hot_plate_id
+        ).annotate(stir_speed_percent=F("stir_speed") * 100)
+
+    def get_live_chart_figure(self, name: str) -> go.Figure:
+        if name == "temperature":
+            figure = get_sensor_figure(
+                color="#dc3545", units="°C", height=self.chart_height
+            )
+            # The target is from each reading (instead of the hot plate's
+            # current one), so that past targets show when scrolling back.
+            # It has gaps while the heater was off.
+            figure.add_scatter(
+                mode="lines",
+                line=dict(color="rgba(128,128,128,0.6)", width=1, dash="dot"),
+                line_shape="hv",
+                hovertemplate="Set %{y:.1f} °C<extra></extra>",
+            )
+            return figure
+        # The readings are the speed that the stirrer was set to, so there
+        # is no separate target line. The axis grows to -100% for reverse.
+        return get_sensor_figure(
+            color="#6f42c1",
+            units="%",
+            decimals=0,
+            value_range=(0, 100),
+            height=self.chart_height,
+        )
 
     def get_context(self):
         ctx = super().get_context()
@@ -47,28 +81,23 @@ class StirringHotPlateCardComponent(HtmxComponent):
         hot_plate = StirringHotPlate.objects.select_related("owner", "location").get(
             id=self.hot_plate_id
         )
-        readings = list(
-            hot_plate.readings.filter(timestamp__gte=timezone.now() - self.history)
-            .order_by("timestamp")
-            .values_list("timestamp", "temperature", "stir_speed", "target_temperature")
+        # the current values are from the newest reading in the last hour
+        latest = (
+            hot_plate.readings.filter(
+                timestamp__gte=timezone.now() - timedelta(hours=1)
+            )
+            .order_by("-timestamp")
+            .first()
         )
-        times = [timestamp for timestamp, _, _, _ in readings]
-        temperatures = [temperature for _, temperature, _, _ in readings]
-        # stir speeds are stored from -1 to 1, but shown as percentages
-        stir_speeds = [
-            stir_speed * 100 if stir_speed is not None else None
-            for _, _, stir_speed, _ in readings
-        ]
         target_stir_speed = hot_plate.target_stir_speed * 100
 
         # The device reports the targets it is using in each reading, so a
         # mismatch means it hasn't picked up a change made here yet
-        if readings:
-            _, _, latest_stir_speed, latest_target_temperature = readings[-1]
+        if latest:
             temperature_syncing = (
-                latest_target_temperature != hot_plate.target_temperature
+                latest.target_temperature != hot_plate.target_temperature
             )
-            stir_syncing = latest_stir_speed != hot_plate.target_stir_speed
+            stir_syncing = latest.stir_speed != hot_plate.target_stir_speed
         else:
             temperature_syncing = stir_syncing = False
 
@@ -76,37 +105,18 @@ class StirringHotPlateCardComponent(HtmxComponent):
 
         ctx.update(
             hot_plate=hot_plate,
-            has_readings=bool(readings),
-            current_temperature=temperatures[-1] if readings else None,
-            current_stir_speed=stir_speeds[-1] if readings else None,
+            current_temperature=latest.temperature if latest else None,
+            current_stir_speed=(
+                latest.stir_speed * 100
+                if latest and latest.stir_speed is not None
+                else None
+            ),
             target_stir_speed=target_stir_speed,
             temperature_syncing=temperature_syncing,
             stir_syncing=stir_syncing,
             # the sidebar explains when the targets can't be changed (e.g.
             # remote control is off), where powering off is still allowed
             can_control=is_operator and hot_plate.status == "Running",
-            temperature_figure=get_sensor_figure(
-                x=times,
-                y=temperatures,
-                color="#dc3545",
-                units="°C",
-                target=hot_plate.target_temperature,
-                height=self.chart_height,
-            ),
-            stir_speed_figure=get_sensor_figure(
-                x=times,
-                y=stir_speeds,
-                color="#6f42c1",
-                units="%",
-                decimals=0,
-                target=target_stir_speed,
-                value_range=(
-                    (-100, 100)
-                    if any(speed and speed < 0 for speed in stir_speeds)
-                    else (0, 100)
-                ),
-                height=self.chart_height,
-            ),
         )
         return ctx
 

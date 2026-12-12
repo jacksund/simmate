@@ -109,10 +109,7 @@ class HtmxComponent:
         # (e.g. calling `handle_request` would deadlock on `_request_lock`)
         if method_name and (
             method_name.startswith("_")
-            or (
-                hasattr(HtmxComponent, method_name)
-                and method_name not in ["refresh", "stream_plotly_data"]
-            )
+            or (hasattr(HtmxComponent, method_name) and method_name != "refresh")
         ):
             raise PermissionDenied(f"Not an action method: {method_name}")
 
@@ -497,30 +494,5 @@ class HtmxComponent:
 
     def process(self):
         pass
-
-    # -------------------------------------------------------------------------
-
-    def stream_plotly_data(self, **kwargs):
-        """
-        HTMX endpoint to retrieve the latest data and return a JSON action
-        to extend the plotly trace on the client side.
-        """
-        fetch_method = kwargs.get("fetch_method")
-        div_id = kwargs.get("div_id")
-        max_points = int(kwargs.get("max_points", 10000))
-
-        method = getattr(self, fetch_method)
-        new_data = method()
-
-        action = {
-            "extendPlotlyTrace": [
-                div_id,
-                new_data.get("x", []),
-                new_data.get("y", []),
-                max_points,
-            ]
-        }
-
-        return JsonResponse([action], safe=False)
 
     # -------------------------------------------------------------------------

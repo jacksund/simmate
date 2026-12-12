@@ -106,6 +106,7 @@ You can extend components with pre-built mixins:
 
 -   `UserInput`: Provides a `user_options` property to easily populate user selection boxes.
 -   `MoleculeInput`: Integration with molecule sketchers.
+-   `LiveCharts`: Live time-series charts that update without redrawing and load older data as users scroll back. See [live_chart](frontend_elements/live_chart.md).
 
 ### Example with Mixins
 
