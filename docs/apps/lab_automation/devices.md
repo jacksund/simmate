@@ -238,9 +238,10 @@ way to change them is from the hot plate's card in the web UI (on the Lab
 Automation dashboard or the hot plate's own page). While it is running, its
 owner (or a superuser) sees a **Controls** button that opens a sidebar with
 heater and stirrer switches, a target temperature, and a stir speed and
-direction. Only the switches turn the heater and stirrer on. While one is off,
-its temperature or speed is just what it will start with. These controls are
-locked while the hot plate is offline or has remote control off.
+direction. The heater turns on from its switch or by setting a target
+temperature. The stirrer only turns on from its switch, so while it is off, its
+speed and direction are just what it will start with. These controls are locked
+while the hot plate is offline or has remote control off.
 
 The sidebar also has a **Power Off** button, which works even when the other
 controls are locked. It ends the program on the Pi, so the hot plate can only be

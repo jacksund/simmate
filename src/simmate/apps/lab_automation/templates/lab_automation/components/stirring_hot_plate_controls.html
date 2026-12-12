@@ -56,13 +56,13 @@
                    step="any"
                    placeholder="e.g. 60"
                    {% if temperature_setpoint is not None %}value="{{ temperature_setpoint|stringformat:'g' }}"{% endif %}
-                   {% htmx_post method_name="set_temperature" trigger="keyup[key=='Enter']" %}>
+                   {% htmx_post method_name="heater_on" trigger="keyup[key=='Enter']" %}>
             <span class="input-group-text">°C</span>
+            {# also turns the heater on, if it is off #}
             <button type="button"
                     class="btn btn-primary"
-                    {% htmx_post method_name="set_temperature" trigger="click" %}
-                    hx-disabled-elt="this"
-                    {% if hot_plate.target_temperature is None %}disabled{% endif %}>Set</button>
+                    {% htmx_post method_name="heater_on" trigger="click" %}
+                    hx-disabled-elt="this">Set</button>
         </div>
         {# djlint:on #}
         <hr class="my-4">

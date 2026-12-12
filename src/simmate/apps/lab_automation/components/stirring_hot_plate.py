@@ -44,6 +44,10 @@ class StirringHotPlateCardComponent(LiveCharts, HtmxComponent):
         "stir_speed": ["stir_speed_percent"],
     }
 
+    # Readings are taken every few seconds (and saved up while the server is
+    # down), so longer gaps mean the hot plate was off
+    live_chart_max_gap = timedelta(minutes=1)
+
     def get_live_chart_queryset(self, name: str) -> QuerySet:
         # stir speeds are stored from -1 to 1, but shown as percentages
         return StirringHotPlateReading.objects.filter(
@@ -66,14 +70,17 @@ class StirringHotPlateCardComponent(LiveCharts, HtmxComponent):
             )
             return figure
         # The readings are the speed that the stirrer was set to, so there
-        # is no separate target line. The axis grows to -100% for reverse.
-        return get_sensor_figure(
+        # is no separate target line. Each speed holds until it is changed,
+        # so the line is stepped. The axis grows to -100% for reverse.
+        figure = get_sensor_figure(
             color="#6f42c1",
             units="%",
             decimals=0,
             value_range=(0, 100),
             height=self.chart_height,
         )
+        figure.update_traces(line_shape="hv")
+        return figure
 
     def get_context(self):
         ctx = super().get_context()
@@ -140,8 +147,9 @@ class StirringHotPlateControlsComponent(HtmxComponent):
     from the hot plate's card or page (see
     "lab_automation/stirring_hot_plate/for_view/controls_sidebar.html").
 
-    Only the switches turn the heater and stirrer on. While one is off, its
-    other inputs are just what it will start with.
+    The heater turns on from its switch or by setting a temperature. The
+    stirrer only turns on from its switch, so while it is off, its other
+    inputs are just what it will start with.
 
     Only the hot plate's owner (or a superuser) can use the controls, and only
     while it is online with remote control on. Powering off works either way.
@@ -245,8 +253,10 @@ class StirringHotPlateControlsComponent(HtmxComponent):
 
     def heater_on(self):
         """
-        Turns the heater on at the temperature in the input. This also clears
-        the hot plate's error, if it has one.
+        Turns the heater on at the temperature in the input, or moves a heater
+        that is already on to it. Used by the heater switch, the "Set" button,
+        and pressing Enter in the input. This also clears the hot plate's
+        error, if it has one.
         """
         hot_plate = StirringHotPlate.objects.get(id=self.hot_plate_id)
         if self._get_unavailable_reason(hot_plate):
@@ -266,16 +276,6 @@ class StirringHotPlateControlsComponent(HtmxComponent):
             error=None,
             error_message=None,
         )
-
-    def set_temperature(self):
-        """
-        Applies the temperature in the input to a heater that is on. When the
-        heater is off, nothing is saved and the temperature is used when it is
-        next turned on.
-        """
-        hot_plate = StirringHotPlate.objects.get(id=self.hot_plate_id)
-        if hot_plate.target_temperature is not None:
-            self.heater_on()
 
     def heater_off(self):
         hot_plate = StirringHotPlate.objects.get(id=self.hot_plate_id)

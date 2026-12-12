@@ -5,6 +5,9 @@
 // changes (window buttons, dragging, zooming, or double-clicking), we check
 // that the data covers it and load the new range from the server if not.
 //
+// Dragging pans through time by default. The pan & zoom buttons switch it to
+// drawing a box to zoom in, which works on both axes.
+//
 // A chart is "live" while its data reaches the latest point. Its hidden input
 // then holds the time of its newest point, which is posted with each refresh
 // of the component so that the server only sends newer points. The input is
@@ -90,14 +93,36 @@ function loadLiveChartView(plot) {
 
 
 function setLiveChartWindow(chartId, windowMs) {
-    // For the window buttons. The new view is then loaded by `loadLiveChartView`
+    // For the window buttons. The new view is then loaded by `loadLiveChartView`.
+    // The y-axis also fits the data again, in case it was zoomed in on.
     const plot = getLiveChart(chartId);
     if (windowMs === null) {
-        Plotly.relayout(plot, { "xaxis.autorange": true });
+        Plotly.relayout(plot, { "xaxis.autorange": true, "yaxis.autorange": true });
         return;
     }
     const end = Math.max(Date.now(), plot.data[0].x.at(-1) ?? 0);
-    Plotly.relayout(plot, { "xaxis.range": [end - windowMs, end] });
+    Plotly.relayout(plot, {
+        "xaxis.range": [end - windowMs, end],
+        "yaxis.autorange": true,
+    });
+}
+
+
+function setLiveChartDragmode(chartId, dragmode) {
+    // For the pan & zoom buttons. Panning only moves through time, so the
+    // y-axis is locked and fits the data again (double-clicking can't reset
+    // a locked axis). Zooming draws a box, which works on both axes.
+    const plot = getLiveChart(chartId);
+    const isPan = dragmode === "pan";
+    Plotly.relayout(plot, {
+        dragmode: dragmode,
+        "yaxis.fixedrange": isPan,
+        ...(isPan && { "yaxis.autorange": true }),
+    });
+    const buttons = document.getElementById(chartId).querySelectorAll("[data-dragmode]");
+    buttons.forEach((button) => {
+        button.classList.toggle("active", button.dataset.dragmode === dragmode);
+    });
 }
 
 
@@ -112,11 +137,14 @@ function setLiveChartData(chartId, start, end, x, ys, averaged) {
     chart.pending = null;
     chart.loaded = [start ?? -Infinity, end ?? Infinity];
     chart.averaged = averaged;
-    Plotly.restyle(
-        plot,
-        { x: ys.map(() => x), y: ys },
-        ys.map((_, i) => i),
-    );
+    // The data is set in place & redrawn because `Plotly.restyle` also clears
+    // the x-axis type, which then shows the times as plain numbers (e.g.
+    // "1.7T") instead of dates. This is what `Plotly.extendTraces` does too.
+    ys.forEach((y, i) => {
+        plot.data[i].x = x;
+        plot.data[i].y = y;
+    });
+    Plotly.redraw(plot);
     // Blank while an older range is shown. When there's no data, any new
     // point must come after the start.
     chart.input.value = end === null ? (x.at(-1) ?? start ?? 0) : "";

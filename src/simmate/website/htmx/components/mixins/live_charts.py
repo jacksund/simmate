@@ -16,9 +16,10 @@ class LiveCharts:
 
     Each chart starts on the most recent `live_chart_default_window` of data
     and has buttons to jump to other windows (1h, 1d, etc.). Users can drag to
-    scroll back in time, shift+drag to zoom, and double-click to see all of
-    the data. Whatever comes into view is loaded from the server, and ranges
-    with lots of data are averaged so that the browser never gets more than
+    scroll back in time, or switch to zoom (with the buttons beside the
+    windows) to draw a box to zoom in on. Double-clicking shows all of the
+    data. Whatever comes into view is loaded from the server, and ranges with
+    lots of data are averaged so that the browser never gets more than
     `live_chart_max_points` at once.
 
     Charts are never redrawn when the component re-renders (e.g. with a
@@ -78,6 +79,13 @@ class LiveCharts:
     live_chart_max_points: int = 2000
     """
     Ranges with more rows than this are averaged into evenly spaced points.
+    """
+
+    live_chart_max_gap: timedelta | None = None
+    """
+    Points further apart than this get a break in their line (e.g. while a
+    device was off), instead of a straight line across the gap. None always
+    connects them.
     """
 
     live_charts_newest: dict[str, int | None] = {}
@@ -175,6 +183,18 @@ class LiveCharts:
                 {"time": "max", **{column: "mean" for column in columns}}
             )
 
+        if self.live_chart_max_gap:
+            # A row of empty values just before each gap breaks the line
+            # there. Averaged points can be up to two buckets apart without
+            # there being a gap.
+            max_gap = self.live_chart_max_gap.total_seconds() * 1000
+            if averaged:
+                max_gap = max(max_gap, 2 * width)
+            gap_ends = df.loc[df["time"].diff() > max_gap, "time"]
+            if not gap_ends.empty:
+                breaks = pandas.DataFrame({"time": gap_ends - 1})
+                df = pandas.concat([df, breaks], ignore_index=True).sort_values("time")
+
         x = df["time"].tolist()
         # NaN isn't valid JSON, so gaps are sent as None
         ys = [
@@ -225,8 +245,11 @@ class LiveCharts:
             if name in self.live_charts_newest:
                 newest = self.live_charts_newest[name]
                 if newest is not None:
-                    x, ys, _ = self.get_live_chart_data(name, start=newest + 1)
-                    if x:
+                    # The newest point is loaded again so that a gap right
+                    # after it gets its break (see `live_chart_max_gap`).
+                    # The browser skips the points it already has.
+                    x, ys, _ = self.get_live_chart_data(name, start=newest)
+                    if x and x[-1] > newest:
                         self.js_actions.append({"extendLiveChart": [chart_id, x, ys]})
                 context["live_charts"][name] = {"id": chart_id}
                 continue
@@ -243,9 +266,12 @@ class LiveCharts:
             # the view ends at the newest point (or now), so that it follows
             # new points even when the device's clock is a little ahead
             end = max(now, x[-1]) if x else now
+            # Dragging starts out scrolling through time, with the y-axis
+            # locked so that it always fits. The buttons above the chart
+            # switch to zooming (see `setLiveChartDragmode`).
+            dragmode = "pan"
             figure.update_layout(
-                # dragging scrolls through time and the y-axis always fits
-                dragmode="pan",
+                dragmode=dragmode,
                 xaxis=dict(type="date", range=[start, end] if window else None),
                 yaxis=dict(fixedrange=True),
             )
@@ -253,6 +279,7 @@ class LiveCharts:
             context["live_charts"][name] = {
                 "id": chart_id,
                 "figure": figure,
+                "dragmode": dragmode,
                 "windows": windows,
                 "loaded_start": start,
                 "averaged": averaged,

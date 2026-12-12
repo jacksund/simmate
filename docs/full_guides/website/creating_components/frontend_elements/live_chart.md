@@ -68,12 +68,13 @@ These are class attributes of `LiveCharts`, which you can override on your compo
 | `live_chart_windows` | The buttons shown above each chart, mapping each label to how far back it shows (`None` shows all of the data).<br><small>*Type: `dict[str, timedelta \| None]`, Default: 1h, 1d, 1w, 1mo, and All*</small> |
 | `live_chart_default_window` | Which of the `live_chart_windows` each chart starts on.<br><small>*Type: `str`, Default: `"1h"`*</small> |
 | `live_chart_max_points` | Ranges with more rows than this are averaged into evenly spaced points.<br><small>*Type: `int`, Default: `2000`*</small> |
+| `live_chart_max_gap` | Points further apart than this get a break in their line (e.g. while a device was off), instead of a straight line across the gap. `None` always connects them.<br><small>*Type: `timedelta \| None`, Default: `None`*</small> |
 
 To plot data that isn't in the database, override `get_live_chart_data` instead of `get_live_chart_queryset`.
 
 ## How it works
 
-- **Using the chart:** the buttons jump to the latest hour, day, etc. Drag to scroll back in time, shift+drag to zoom in on a range, and double-click to see all of the data.
+- **Using the chart:** the window buttons jump to the latest hour, day, etc. Dragging scrolls back in time by default, with the y-axis always fitting the data. The pan & zoom buttons beside them switch dragging to drawing a box to zoom in on (on both axes). Double-click to see all of the data.
 - **Loading history:** whenever a range comes into view that isn't loaded yet, the browser asks the component for it (via `load_live_chart`). Long ranges are averaged down to `live_chart_max_points`, and zooming in on averaged data loads it in full detail.
 - **No redraws:** each chart is wrapped in an `hx-preserve` element, so htmx keeps the chart as is when the component re-renders. Only the first render sends the full figure.
 - **New points:** each chart has a hidden input with the time of its newest point, which is posted whenever the component refreshes. The component then sends just the newer points, which are added to the chart with `Plotly.extendTraces`. While the chart shows the latest data, its view slides along with them. If the user has scrolled back in time, the view stays where it is.
