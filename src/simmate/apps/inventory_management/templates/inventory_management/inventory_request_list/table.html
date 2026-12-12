@@ -16,6 +16,8 @@
     <td>{{ entry.submitted_by.username|default:"--" }}</td>
     <td>{{ entry.num_requests }}</td>
     <td>{% include "inventory_management/inventory_request_list/for_view/progress_bar.html" with counts=entry %}</td>
-    <td>{% include "inventory_management/inventory_request_list/for_view/status_bar.html" with status=entry.status %}</td>
+    <td>
+        {% include "inventory_management/inventory_request_list/for_view/status_bar.html" with status=entry.status %}
+    </td>
     {% update_entry_link entry %}
 {% endblock %}

@@ -35,7 +35,9 @@
                             <tbody>
                                 <tr>
                                     <td>Status</td>
-                                    <td>{% include "compute_management/workers/status.html" with status=table_entry.status %}</td>
+                                    <td>
+                                        {% include "compute_management/workers/status.html" with status=table_entry.status %}
+                                    </td>
                                 </tr>
                                 <tr>
                                     <td>Owner</td>

@@ -8,7 +8,9 @@
             {% if hot_plates is not None %}
                 {% include "data_explorer/for_view/tab_link.html" with target="equipment-section" icon="thermometer-high" label="Equipment" count=hot_plates|length %}
             {% endif %}
-            <li class="nav-item ms-auto align-self-center">{% include "data_explorer/for_view/update_button.html" %}</li>
+            <li class="nav-item ms-auto align-self-center">
+                {% include "data_explorer/for_view/update_button.html" %}
+            </li>
         </ul>
         <div class="tab-content">
             {% include "inventory_management/storage_location/for_view/overview_tab.html" %}

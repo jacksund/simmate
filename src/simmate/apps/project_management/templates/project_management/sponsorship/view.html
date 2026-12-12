@@ -18,7 +18,9 @@
                     </tr>
                     <tr>
                         <td>Substance / Mixture</td>
-                        <td>{% include "inventory_management/dashboard_item.html" with batch=table_entry.inventory_request %}</td>
+                        <td>
+                            {% include "inventory_management/dashboard_item.html" with batch=table_entry.inventory_request %}
+                        </td>
                     </tr>
                     <tr>
                         <td>Request Status</td>

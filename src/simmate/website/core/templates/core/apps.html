@@ -20,10 +20,14 @@
         {% endfor %}
         {# Built-in cards that are always present #}
         <div class="col-md-6 col-lg-4">
-            <div class="card app-card shadow-sm border-primary h-100">{% include "core/app_cards/data_catalogs.html" %}</div>
+            <div class="card app-card shadow-sm border-primary h-100">
+                {% include "core/app_cards/data_catalogs.html" %}
+            </div>
         </div>
         <div class="col-md-6 col-lg-4">
-            <div class="card app-card shadow-sm border-primary h-100">{% include "core/app_cards/workflows_hub.html" %}</div>
+            <div class="card app-card shadow-sm border-primary h-100">
+                {% include "core/app_cards/workflows_hub.html" %}
+            </div>
         </div>
     </div>
 {% endblock %}

@@ -18,7 +18,9 @@
                     </tr>
                     <tr>
                         <td>Status</td>
-                        <td>{% include "compute_management/work_items/status.html" with status=table_entry.status %}</td>
+                        <td>
+                            {% include "compute_management/work_items/status.html" with status=table_entry.status %}
+                        </td>
                     </tr>
                     <tr>
                         <td>Tags</td>

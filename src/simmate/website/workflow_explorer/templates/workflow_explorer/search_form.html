@@ -112,7 +112,9 @@
                                 </td>
                             {% endcomment %}
                             <td>
-                                {% if workflow.is_recommended %}<i class="bi bi-patch-check text-primary"></i>{% endif %}
+                                {% if workflow.is_recommended %}
+                                    <i class="bi bi-patch-check text-primary"></i>
+                                {% endif %}
                             </td>
                             <td>{{ workflow.name_type }}</td>
                             <td>{{ workflow.name_app }}</td>
