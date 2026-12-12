@@ -56,6 +56,21 @@ The component's own context (from `get_context`) comes through as usual, so the 
 | Parameter | Description |
 | --------- | ----------- |
 | `name` | The name of the chart, which must be a key in the component's `live_charts`.<br><small>*Type: `str`, Default: —*</small> |
+| `buttons` | Whether to show the drag mode and time window buttons above the chart. Set this to `False` to place them elsewhere (see below).<br><small>*Type: `bool`, Default: `True`*</small> |
+
+## Placing the buttons elsewhere
+
+The buttons go in a row above the chart by default. To save space, you can put them somewhere else instead, such as beside the latest reading, with `htmx_live_chart_buttons`:
+
+``` html+django
+<div class="d-flex align-items-center">
+    <span class="fs-2">{{ current_temperature }} °C</span>
+    <div class="ms-auto">{% htmx_live_chart_buttons "temperature" %}</div>
+</div>
+{% htmx_live_chart "temperature" buttons=False %}
+```
+
+Like the chart, htmx keeps the buttons as they are when the component re-renders.
 
 ## Mixin options
 
@@ -78,6 +93,7 @@ To plot data that isn't in the database, override `get_live_chart_data` instead 
 - **Loading history:** whenever a range comes into view that isn't loaded yet, the browser asks the component for it (via `load_live_chart`). Long ranges are averaged down to `live_chart_max_points`, and zooming in on averaged data loads it in full detail.
 - **No redraws:** each chart is wrapped in an `hx-preserve` element, so htmx keeps the chart as is when the component re-renders. Only the first render sends the full figure.
 - **New points:** each chart has a hidden input with the time of its newest point, which is posted whenever the component refreshes. The component then sends just the newer points, which are added to the chart with `Plotly.extendTraces`. While the chart shows the latest data, its view slides along with them. If the user has scrolled back in time, the view stays where it is.
+- **Filled areas:** a trace with `fill="tozeroy"` gets its area drawn by its own trace behind the lines, which drops to zero at gaps. Plotly would otherwise fill straight across the gaps in the line.
 - **Times:** the x-axis shows times in the browser's timezone.
 
 The browser side lives in `simmate/website/htmx/static/js/live_charts.js`.

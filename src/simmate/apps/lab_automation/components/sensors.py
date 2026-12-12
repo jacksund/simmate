@@ -15,6 +15,7 @@ def get_sensor_figure(
     decimals: int = 1,
     target: float = None,
     value_range: tuple[float, float] = None,
+    fill: bool = False,
     height: int = 160,
 ) -> go.Figure:
     """
@@ -30,8 +31,9 @@ def get_sensor_figure(
         decimals: The number of decimals shown when hovering over a reading.
         target: The value to draw a dotted line at, if any.
         value_range: The range that the y-axis always includes, which grows
-            to fit any readings outside of it. When given, the area under the
-            line is also filled.
+            to fit any readings outside of it.
+        fill: Whether to shade the area under the line. The y-axis then
+            always includes zero.
         height: The height of the chart in pixels.
 
     Returns:
@@ -44,7 +46,7 @@ def get_sensor_figure(
             y=y,
             mode="lines",
             line=dict(color=color, width=2),
-            fill="tozeroy" if value_range else None,
+            fill="tozeroy" if fill else None,
             fillcolor=f"rgba({r},{g},{b},0.08)",
             hovertemplate=f"%{{y:.{decimals}f}} {units}<extra></extra>",
         )
@@ -102,6 +104,10 @@ class SimulatedSensorComponent(HtmxComponent):
     """
     Readings outside of this range are labeled as "out of range".
     """
+    fill: bool = False
+    """
+    Whether to shade the area under the chart's line.
+    """
 
     history_x: list[datetime] = None
     history_y: list[float] = None
@@ -153,6 +159,7 @@ class SimulatedSensorComponent(HtmxComponent):
             decimals=self.decimals,
             target=self.target,
             value_range=self.value_range,
+            fill=self.fill,
         )
 
     # -------------------------------------------------------------------------
@@ -208,6 +215,7 @@ class HumidityComponent(SimulatedSensorComponent):
     target = 35.0
     noise = 0.5
     value_range = (0, 100)
+    fill = True
     nominal_range = (30, 50)
 
 

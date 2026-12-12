@@ -1,0 +1,12 @@
+{# Shows a lab device's status, as picked by "device_status.html" -- expects `device`, `text`, `theme`, `icon`, and optionally `bar` #}
+{% if bar %}
+    <div class="d-flex align-items-center gap-2 rounded border border-{{ theme }}-subtle bg-{{ theme }}-subtle text-{{ theme }}-emphasis px-3 py-2">
+        <i class="bi {{ icon }} fs-5 lh-1"></i>
+        <span class="fw-semibold">{{ text }}</span>
+        {% if device.updated_at %}
+            <span class="ms-auto small text-end">Last seen {{ device.updated_at|naturaltime }}</span>
+        {% endif %}
+    </div>
+{% else %}
+    {% status_badge text theme icon=icon %}
+{% endif %}

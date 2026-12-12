@@ -649,11 +649,16 @@ def htmx_plotly_figure(
 
 
 @register.inclusion_tag("htmx/live_chart.html", takes_context=True)
-def htmx_live_chart(context: dict, name: str):
+def htmx_live_chart(context: dict, name: str, buttons: bool = True):
     """
     Displays one of the component's live time-series charts, along with
     buttons to jump to a window of time (1h, 1d, etc.). The component must use
     the `LiveCharts` mixin, which sets up and updates the chart.
+
+    Args:
+        name: The name of the chart, from the component's `live_charts`.
+        buttons: Whether to show the buttons above the chart. Set this to
+            False to place them elsewhere with `htmx_live_chart_buttons`.
     """
     chart = context["live_charts"][name]
     if not chart.get("figure"):
@@ -671,8 +676,22 @@ def htmx_live_chart(context: dict, name: str):
         "component": context["component"],
         "name": name,
         "chart": chart,
+        "buttons": buttons,
         "figure_html": mark_safe(figure_html),
     }
+
+
+@register.inclusion_tag("htmx/live_chart_buttons.html", takes_context=True)
+def htmx_live_chart_buttons(context: dict, name: str):
+    """
+    Displays the drag mode and time window buttons of one of the component's
+    live charts, for placing them away from the chart (e.g. beside a reading).
+    Pair this with `{% htmx_live_chart name buttons=False %}`.
+
+    Args:
+        name: The name of the chart, from the component's `live_charts`.
+    """
+    return {"chart": context["live_charts"][name]}
 
 
 # -----------------------------------------------------------------------------

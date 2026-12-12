@@ -1,13 +1,9 @@
 {# A hot plate's current stir speed, target, and history. Used within the `StirringHotPlateCardComponent` templates #}
-<div class="d-flex align-items-center justify-content-between mb-2">
+<div class="d-flex align-items-center justify-content-between gap-2 mb-2">
     <span class="text-muted small fw-semibold text-uppercase">
         <i class="bi bi-arrow-repeat me-1" style="color: #6f42c1"></i>Stir Speed
     </span>
-</div>
-<div class="d-flex align-items-baseline gap-1">
-    <span class="fs-2 fw-bold text-body lh-1">{{ current_stir_speed|floatformat:"0"|default:"--" }}</span>
-    <span class="text-muted">%</span>
-    <span class="ms-auto small text-muted">
+    <span class="small text-muted text-end">
         {% if stir_syncing %}
             <span class="spinner-border spinner-border-sm align-middle me-1"
                   title="Waiting for the hot plate to apply this target"></span>
@@ -19,4 +15,11 @@
         {% endif %}
     </span>
 </div>
-{% htmx_live_chart "stir_speed" %}
+<div class="d-flex flex-wrap align-items-center gap-2">
+    <div class="d-flex align-items-baseline gap-1">
+        <span class="fs-2 fw-bold text-body lh-1">{{ current_stir_speed|floatformat:"0"|default:"--" }}</span>
+        <span class="text-muted">%</span>
+    </div>
+    <div class="ms-auto">{% htmx_live_chart_buttons "stir_speed" %}</div>
+</div>
+{% htmx_live_chart "stir_speed" buttons=False %}

@@ -8,36 +8,9 @@
     {% if chart.figure %}
         {# The time of the chart's newest point (set by "live_charts.js"), which is posted with each request so that only newer points are sent #}
         <input type="hidden" name="{{ chart.id }}">
-        <div class="d-flex justify-content-end gap-2">
-            {# What dragging does. The active button is switched by "live_charts.js" #}
-            <div class="btn-group btn-group-sm" role="group" aria-label="Drag mode">
-                <button type="button"
-                        class="btn btn-outline-secondary py-0{% if chart.dragmode == 'pan' %} active{% endif %}"
-                        data-dragmode="pan"
-                        title="Drag to scroll through time"
-                        aria-label="Drag to scroll through time"
-                        onclick="setLiveChartDragmode('{{ chart.id }}', 'pan')">
-                    <i class="bi bi-arrows-move"></i>
-                </button>
-                <button type="button"
-                        class="btn btn-outline-secondary py-0{% if chart.dragmode == 'zoom' %} active{% endif %}"
-                        data-dragmode="zoom"
-                        title="Drag a box to zoom in"
-                        aria-label="Drag a box to zoom in"
-                        onclick="setLiveChartDragmode('{{ chart.id }}', 'zoom')">
-                    <i class="bi bi-zoom-in"></i>
-                </button>
-            </div>
-            <div class="btn-group btn-group-sm" role="group" aria-label="Time window">
-                {% for label, ms in chart.windows.items %}
-                    <button type="button"
-                            class="btn btn-outline-secondary py-0"
-                            onclick="setLiveChartWindow('{{ chart.id }}', {{ ms|default_if_none:'null' }})">
-                        {{ label }}
-                    </button>
-                {% endfor %}
-            </div>
-        </div>
+        {% if buttons %}
+            <div class="d-flex justify-content-end">{% include "htmx/live_chart_buttons.html" %}</div>
+        {% endif %}
         {{ figure_html }}
         <script>
             initLiveChart(
@@ -45,6 +18,7 @@
                 "{% url 'htmx:component_method' component.component_id 'load_live_chart' %}?chart={{ name }}",
                 {{ chart.loaded_start|default_if_none:"null" }},
                 {{ chart.averaged|yesno:"true,false" }},
+                {{ chart.fills }},
             );
         </script>
     {% endif %}

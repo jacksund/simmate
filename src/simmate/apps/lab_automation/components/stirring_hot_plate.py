@@ -34,7 +34,7 @@ class StirringHotPlateCardComponent(LiveCharts, HtmxComponent):
     `{% htmx_component "stirring-hot-plate-card-component" hot_plate_id=1 %}`
     """
 
-    chart_height: int = 160
+    chart_height: int = 180
     """
     The height of each chart in pixels.
     """
@@ -57,7 +57,7 @@ class StirringHotPlateCardComponent(LiveCharts, HtmxComponent):
     def get_live_chart_figure(self, name: str) -> go.Figure:
         if name == "temperature":
             figure = get_sensor_figure(
-                color="#dc3545", units="°C", height=self.chart_height
+                color="#dc3545", units="°C", fill=True, height=self.chart_height
             )
             # The target is from each reading (instead of the hot plate's
             # current one), so that past targets show when scrolling back.
@@ -77,6 +77,7 @@ class StirringHotPlateCardComponent(LiveCharts, HtmxComponent):
             units="%",
             decimals=0,
             value_range=(0, 100),
+            fill=True,
             height=self.chart_height,
         )
         figure.update_traces(line_shape="hv")

@@ -34,7 +34,15 @@ function getLiveChartRange(plot) {
 }
 
 
-function initLiveChart(chartId, loadUrl, loadedStart, averaged) {
+function getLiveChartSeries(chart, ys) {
+    // Gives the y-values of each trace from those of each column. Filled areas
+    // are drawn by their own traces, which come first and drop to zero at gaps
+    // so that Plotly doesn't fill straight across them (see `LiveCharts`).
+    return [...chart.fills.map((i) => ys[i].map((y) => y ?? 0)), ...ys];
+}
+
+
+function initLiveChart(chartId, loadUrl, loadedStart, averaged, fills) {
     const plot = getLiveChart(chartId);
     const input = document.getElementById(chartId).querySelector("input");
     // when there's no data, any new point must come after the start
@@ -45,6 +53,7 @@ function initLiveChart(chartId, loadUrl, loadedStart, averaged) {
         // the time range that the data covers (open-ended while live)
         loaded: [loadedStart ?? -Infinity, Infinity],
         averaged: averaged,
+        fills: fills, // the column that each area trace fills under
         pending: null, // the range being loaded
     };
     // wait until dragging or zooming stops before loading anything
@@ -119,7 +128,10 @@ function setLiveChartDragmode(chartId, dragmode) {
         "yaxis.fixedrange": isPan,
         ...(isPan && { "yaxis.autorange": true }),
     });
-    const buttons = document.getElementById(chartId).querySelectorAll("[data-dragmode]");
+    // the buttons can sit away from the chart (see `htmx_live_chart_buttons`)
+    const buttons = document
+        .getElementById(`${chartId}-buttons`)
+        .querySelectorAll("[data-dragmode]");
     buttons.forEach((button) => {
         button.classList.toggle("active", button.dataset.dragmode === dragmode);
     });
@@ -140,7 +152,7 @@ function setLiveChartData(chartId, start, end, x, ys, averaged) {
     // The data is set in place & redrawn because `Plotly.restyle` also clears
     // the x-axis type, which then shows the times as plain numbers (e.g.
     // "1.7T") instead of dates. This is what `Plotly.extendTraces` does too.
-    ys.forEach((y, i) => {
+    getLiveChartSeries(chart, ys).forEach((y, i) => {
         plot.data[i].x = x;
         plot.data[i].y = y;
     });
@@ -170,10 +182,11 @@ function extendLiveChart(chartId, x, ys) {
     const isFollowing = !xaxis.autorange && viewEnd >= newest;
 
     const isFull = plot.data[0].x.length + x.length > LIVE_CHART_MAX_POINTS;
+    const series = getLiveChartSeries(chart, ys);
     Plotly.extendTraces(
         plot,
-        { x: ys.map(() => x), y: ys },
-        ys.map((_, i) => i),
+        { x: series.map(() => x), y: series },
+        series.map((_, i) => i),
         LIVE_CHART_MAX_POINTS,
     );
     // past the max, the oldest points are dropped and need a reload

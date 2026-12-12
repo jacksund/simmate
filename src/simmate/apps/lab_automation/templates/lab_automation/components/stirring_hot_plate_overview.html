@@ -1,15 +1,10 @@
 {% extends "htmx/form_base.html" %}
 {% block form %}
-    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
-        <div>
-            <h3 class="fw-semibold text-break mb-1">{{ hot_plate.name }}</h3>
-            <div class="d-flex flex-wrap align-items-center gap-2">
-                {% include "lab_automation/device_status.html" with device=hot_plate %}
-                <span class="small text-muted">Last seen {{ hot_plate.updated_at|naturaltime }}</span>
-            </div>
-        </div>
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+        <h3 class="fw-semibold text-break mb-0">{{ hot_plate.name }}</h3>
         <div>{% include "lab_automation/stirring_hot_plate/for_view/controls_button.html" %}</div>
     </div>
+    <div class="mb-3">{% include "lab_automation/device_status.html" with device=hot_plate bar=True %}</div>
     {% include "lab_automation/device_error.html" with device=hot_plate %}
     <div class="row g-3">
         <div class="col-12 col-lg-6">

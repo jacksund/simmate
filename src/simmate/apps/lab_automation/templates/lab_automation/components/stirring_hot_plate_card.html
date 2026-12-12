@@ -4,12 +4,12 @@
     <div class="row g-3">
         <div class="col-lg-4">
             <div class="p-3 h-100 d-flex flex-column">
-                <div class="d-flex justify-content-between align-items-center mb-3">
-                    <span class="fw-semibold">
-                        <i class="bi bi-thermometer-high text-danger"></i>
-                        <a href="{% url 'data_explorer:table-entry' 'StirringHotPlate' hot_plate.id %}">{{ hot_plate.name }}</a>
-                    </span>
-                    {% include "lab_automation/device_status.html" with device=hot_plate %}
+                <div class="fw-semibold text-break mb-2">
+                    <i class="bi bi-thermometer-high text-danger"></i>
+                    <a href="{% url 'data_explorer:table-entry' 'StirringHotPlate' hot_plate.id %}">{{ hot_plate.name }}</a>
+                </div>
+                <div class="mb-3">
+                    {% include "lab_automation/device_status.html" with device=hot_plate bar=True %}
                 </div>
                 <dl class="row small mb-0">
                     <dt class="col-5 text-muted fw-normal">Remote control</dt>
@@ -29,12 +29,8 @@
                         {{ hot_plate.computer_system|default:"--" }}
                     </dd>
                     <dt class="col-5 text-muted fw-normal">Owner</dt>
-                    <dd class="col-7">
-                        {{ hot_plate.owner.username|default:"--" }}
-                    </dd>
-                    <dt class="col-5 text-muted fw-normal">Last seen</dt>
                     <dd class="col-7 mb-0">
-                        {{ hot_plate.updated_at|timesince }} ago
+                        {{ hot_plate.owner.username|default:"--" }}
                     </dd>
                 </dl>
                 <div class="d-flex gap-2 mt-auto pt-3">

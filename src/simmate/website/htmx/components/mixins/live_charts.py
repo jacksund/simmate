@@ -44,6 +44,9 @@ class LiveCharts:
             return figure
     ```
 
+    Traces can shade the area under their line with `fill="tozeroy"`. The
+    area then breaks at the line's gaps too (see `live_chart_max_gap`).
+
     Times are passed around as milliseconds since the epoch, which is how
     javascript counts time. Plotly shows these in the browser's timezone.
     """
@@ -184,15 +187,22 @@ class LiveCharts:
             )
 
         if self.live_chart_max_gap:
-            # A row of empty values just before each gap breaks the line
-            # there. Averaged points can be up to two buckets apart without
-            # there being a gap.
+            # Rows of empty values break the line at each gap: one just after
+            # the point before it, and one just before the point after it.
+            # Filled areas drop to zero at both (see `get_context`), so they
+            # break there too. Averaged points can be up to two buckets apart
+            # without there being a gap.
             max_gap = self.live_chart_max_gap.total_seconds() * 1000
             if averaged:
                 max_gap = max(max_gap, 2 * width)
-            gap_ends = df.loc[df["time"].diff() > max_gap, "time"]
-            if not gap_ends.empty:
-                breaks = pandas.DataFrame({"time": gap_ends - 1})
+            time = df["time"]
+            is_gap = time.diff() > max_gap
+            if is_gap.any():
+                gap_starts = time.shift(fill_value=0)[is_gap] + 1
+                gap_ends = time[is_gap] - 1
+                breaks = pandas.DataFrame(
+                    {"time": pandas.concat([gap_starts, gap_ends])}
+                )
                 df = pandas.concat([df, breaks], ignore_index=True).sort_values("time")
 
         x = df["time"].tolist()
@@ -261,7 +271,23 @@ class LiveCharts:
             x, ys, averaged = self.get_live_chart_data(name, start=start)
 
             figure = self.get_live_chart_figure(name)
-            for trace, y in zip(figure.data, ys):
+            # Plotly fills straight across the gaps in a line, so each filled
+            # area is drawn by its own trace instead. These go behind the
+            # traces of the columns and drop to zero at gaps (and empty
+            # values). The browser does the same for later data (see
+            # `getLiveChartSeries` in "live_charts.js").
+            fills = [
+                i for i, trace in enumerate(figure.data) if trace.fill == "tozeroy"
+            ]
+            areas = []
+            for i in fills:
+                area = go.Scatter(figure.data[i])
+                area.update(line_width=0, hoverinfo="skip")
+                areas.append(area)
+                figure.data[i].fill = None
+            figure = go.Figure(data=[*areas, *figure.data], layout=figure.layout)
+            series = [[0 if y is None else y for y in ys[i]] for i in fills] + ys
+            for trace, y in zip(figure.data, series):
                 trace.update(x=x, y=y)
             # the view ends at the newest point (or now), so that it follows
             # new points even when the device's clock is a little ahead
@@ -280,6 +306,7 @@ class LiveCharts:
                 "id": chart_id,
                 "figure": figure,
                 "dragmode": dragmode,
+                "fills": fills,
                 "windows": windows,
                 "loaded_start": start,
                 "averaged": averaged,
