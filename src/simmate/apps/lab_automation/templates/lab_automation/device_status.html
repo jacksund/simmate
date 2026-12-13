@@ -1,0 +1,14 @@
+{# Status of a lab device -- expects `device`. Shows a badge, or a full-width bar with `bar=True` #}
+{% if device.is_online and device.error %}
+    {% include "lab_automation/device_status_display.html" with text="Error" theme="danger" icon="bi-exclamation-triangle" %}
+{% elif device.is_online and device.warning %}
+    {% include "lab_automation/device_status_display.html" with text="Warning" theme="warning" icon="bi-exclamation-circle" %}
+{% elif device.is_online %}
+    {% include "lab_automation/device_status_display.html" with text="Running" theme="success" icon="bi-play-circle" %}
+{% elif device.status == "Running" %}
+    {% include "lab_automation/device_status_display.html" with text="Offline" theme="warning" icon="bi-wifi-off" %}
+{% elif device.status == "Failed" %}
+    {% include "lab_automation/device_status_display.html" with text="Failed" theme="danger" icon="bi-x-circle" %}
+{% else %}
+    {% include "lab_automation/device_status_display.html" with text=device.status theme="secondary" icon="bi-stop-circle" %}
+{% endif %}

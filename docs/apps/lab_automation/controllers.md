@@ -71,6 +71,25 @@ controller = TimeProportional(setpoint=25.0, cycle_time=2.0)
 output = controller.eval(current_temperature)
 ```
 
+The heater's duty scales with how far below the setpoint it is, from 0% at the
+setpoint to 100% at `proportional_band` below it. On its own, this settles a bit
+short of the setpoint, because a heater needs some duty just to make up for lost
+heat. Set `integral_time` (in seconds) to slowly add the duty that is missing:
+
+```python
+controller = TimeProportional(
+    setpoint=60.0,
+    proportional_band=20,
+    cycle_time=4,
+    integral_time=1800,
+)
+```
+
+Shorter times settle faster but overshoot more. The integral only builds up within
+half the proportional band of the setpoint, so it doesn't overshoot after heating
+up from far away. Call `controller.reset()` to clear it (e.g. when turning the
+heater back on).
+
 ### Fuzzy Logic Controller
 
 Allows for rule-based control logic, which is particularly useful for complex

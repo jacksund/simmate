@@ -1,7 +1,11 @@
 import importlib
 from contextlib import suppress
 
+from allauth.account.models import EmailAddress
+from allauth.account.utils import filter_users_by_email
+from django import forms
 from django.contrib.auth.decorators import login_required
+from django.contrib.auth.models import User
 from django.core.exceptions import PermissionDenied
 from django.db.models import F
 from django.shortcuts import redirect, render
@@ -18,6 +22,7 @@ from simmate.website.core.dashboard import (
     get_quick_actions,
     get_widget_catalog,
 )
+from simmate.website.core.models import ApiToken
 from simmate.website.data_explorer.forms import ChemicalSystemForm
 from simmate.website.utils import get_website_apps
 
@@ -28,8 +33,76 @@ from simmate.website.utils import get_website_apps
 # to override it)
 
 
+class ProfileForm(forms.ModelForm):
+    class Meta:
+        model = User
+        fields = ["username", "first_name", "last_name", "email"]
+        labels = {
+            "first_name": "First Name",
+            "last_name": "Last Name",
+            "email": "Email",
+        }
+        help_texts = {
+            "username": (
+                "You'll sign in with this username. "
+                "Letters, digits, and @/./+/-/_ only."
+            ),
+        }
+
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        for field in self.fields.values():
+            field.widget.attrs["class"] = "form-control"
+
+    def clean_username(self) -> str:
+        username = self.cleaned_data["username"]
+        # allauth treats usernames as case-insensitive, so "Jack" and "jack" clash
+        is_taken = (
+            User.objects.filter(username__iexact=username)
+            .exclude(pk=self.instance.pk)
+            .exists()
+        )
+        if is_taken:
+            raise forms.ValidationError("This username is already taken.")
+        return username
+
+    def clean_email(self) -> str:
+        email = self.cleaned_data["email"]
+        # this also checks allauth's EmailAddress table, which holds the emails
+        # from social logins
+        if email and any(
+            user.pk != self.instance.pk for user in filter_users_by_email(email)
+        ):
+            raise forms.ValidationError(
+                "This email is already used by another account."
+            )
+        return email
+
+
 @login_required
 def profile_default_view(request):
+    if request.method == "POST":
+        profile_form = ProfileForm(request.POST, instance=request.user)
+        if profile_form.is_valid():
+            user = profile_form.save()
+            # allauth keeps its own copy of emails (used for password resets and
+            # uniqueness checks), so swap the old address for the new one
+            if "email" in profile_form.changed_data:
+                EmailAddress.objects.filter(user=user).delete()
+                if user.email:
+                    EmailAddress.objects.create(
+                        user=user,
+                        email=user.email.lower(),
+                        primary=True,
+                        verified=False,
+                    )
+            return redirect("profile")
+        # the invalid form still copied its values onto the user, so undo that
+        # before rendering the page (the form keeps what was typed)
+        request.user.refresh_from_db()
+    else:
+        profile_form = ProfileForm(instance=request.user)
+
     notifications = request.user.notifications.all().order_by("-created_at")
 
     # Grouping logic: we group by notification_type
@@ -67,10 +140,15 @@ def profile_default_view(request):
     user_calcs.sort(key=lambda x: x.updated_at, reverse=True)
     user_calcs = user_calcs[:50]
 
+    # users get an API key the first time they open their profile
+    api_token, _ = ApiToken.objects.get_or_create(user=request.user)
+
     context = {
         "notifications": notifications,
         "grouped_unread": dict(grouped_unread),
         "user_calcs": user_calcs,
+        "api_key": api_token.key,
+        "profile_form": profile_form,
         "breadcrumbs": [request.user.username],
     }
     template = "account/profile.html"

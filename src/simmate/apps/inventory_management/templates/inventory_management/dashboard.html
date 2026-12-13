@@ -73,7 +73,9 @@
                                 {% for log in recent_usage %}
                                     {% with container=log.source_container batch=log.source_container.batch %}
                                         <tr>
-                                            <td class="ps-3">{% include "inventory_management/dashboard_item.html" %}</td>
+                                            <td class="ps-3">
+                                                {% include "inventory_management/dashboard_item.html" %}
+                                            </td>
                                             <td>{% foreign_key_link container %}</td>
                                             <td class="text-end text-nowrap">{{ log.amount_removed|floatformat:"-3" }} {{ container.amount_units|default:"" }}</td>
                                             <td class="text-muted">{{ log.user.username|default:"--" }}</td>

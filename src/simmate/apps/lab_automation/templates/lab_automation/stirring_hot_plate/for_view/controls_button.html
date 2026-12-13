@@ -1,0 +1,17 @@
+{# Opens the sidebar in "controls_sidebar.html", for users that can control the `hot_plate` while it is running #}
+{% if can_control %}
+    {% if hot_plate.shutdown_flag %}
+        <button type="button"
+                class="btn btn-sm btn-outline-danger flex-fill"
+                disabled>
+            <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Powering off…
+        </button>
+    {% else %}
+        <button type="button"
+                class="btn btn-sm btn-outline-primary flex-fill"
+                data-bs-toggle="offcanvas"
+                data-bs-target="#stirring-hot-plate-{{ hot_plate.id }}-controls">
+            <i class="bi bi-sliders me-1"></i>Controls
+        </button>
+    {% endif %}
+{% endif %}

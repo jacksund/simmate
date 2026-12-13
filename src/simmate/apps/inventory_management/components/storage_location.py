@@ -1,3 +1,4 @@
+from django.apps import apps
 from django.db.models import Count, F, Q
 
 from simmate.website.data_explorer.components import TableComponent
@@ -18,9 +19,10 @@ class StorageLocationComponent(TableComponent):
 
     display_name = "Storage Locations"
     description_short = (
-        "Specific areas where chemical containers are stored. Locations can be "
-        "anything from an entire building to a specific cabinet. Locations "
-        "can also have 'parent locations' to allow folder-like organization."
+        "Specific areas where chemical containers and lab equipment are kept. "
+        "Locations can be anything from an entire building to a specific "
+        "cabinet. Locations can also have 'parent locations' to allow "
+        "folder-like organization."
     )
 
     enabled_component_types = [
@@ -56,8 +58,8 @@ class StorageLocationComponent(TableComponent):
 
         # Walk down through the sub-locations one level at a time, which gives
         # both the tree of sub-locations and the ids of every location nested
-        # in this one (for listing their containers). Only the first
-        # `max_nodes` sub-locations are put in the tree.
+        # in this one (for listing their containers & equipment). Only the
+        # first `max_nodes` sub-locations are put in the tree.
         table_entry.tree_children = []
         nodes = {table_entry.id: table_entry}
         descendant_ids = []
@@ -102,7 +104,19 @@ class StorageLocationComponent(TableComponent):
         containers = Container.get_web_queryset().filter(location_id__in=location_ids)
         containers__count = containers.count()
 
+        # Lab devices in this location or any nested in it, which are only
+        # linked when the lab automation app is installed (None hides them)
+        hot_plates = None
+        if apps.is_installed("simmate.apps.lab_automation"):
+            StirringHotPlate = apps.get_model("lab_automation", "StirringHotPlate")
+            hot_plates = (
+                StirringHotPlate.get_web_queryset()
+                .filter(location_id__in=location_ids)
+                .order_by("name")
+            )
+
         return {
+            "hot_plates": hot_plates,
             "location_path": table_entry.get_path(),
             "sub_locations__count": len(descendant_ids),
             "location_ids": location_ids,

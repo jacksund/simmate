@@ -1,0 +1,25 @@
+{% comment %}
+    A live time-series chart (see the `LiveCharts` mixin). htmx keeps this div
+    as is when the component re-renders, so the chart is only drawn once and
+    "live_charts.js" adds new points to it. Later renders are just this empty
+    placeholder.
+{% endcomment %}
+<div id="{{ chart.id }}" hx-preserve="true">
+    {% if chart.figure %}
+        {# The time of the chart's newest point (set by "live_charts.js"), which is posted with each request so that only newer points are sent #}
+        <input type="hidden" name="{{ chart.id }}">
+        {% if buttons %}
+            <div class="d-flex justify-content-end">{% include "htmx/live_chart_buttons.html" %}</div>
+        {% endif %}
+        {{ figure_html }}
+        <script>
+            initLiveChart(
+                "{{ chart.id }}",
+                "{% url 'htmx:component_method' component.component_id 'load_live_chart' %}?chart={{ name }}",
+                {{ chart.loaded_start|default_if_none:"null" }},
+                {{ chart.averaged|yesno:"true,false" }},
+                {{ chart.fills }},
+            );
+        </script>
+    {% endif %}
+</div>

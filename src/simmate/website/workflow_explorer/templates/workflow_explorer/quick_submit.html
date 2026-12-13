@@ -198,7 +198,9 @@
                                 </div>
                                 <h5 class="mb-0 fw-bold {% if component.form_data.calculation_types %}text-success{% else %}text-dark{% endif %}">
                                     Select Workflows
-                                    {% if component.form_data.calculation_types %}<i class="bi bi-check-circle-fill ms-2"></i>{% endif %}
+                                    {% if component.form_data.calculation_types %}
+                                        <i class="bi bi-check-circle-fill ms-2"></i>
+                                    {% endif %}
                                 </h5>
                             </div>
                             {% if component.form_data.primary_input_type == "molecule" %}

@@ -34,8 +34,9 @@
         {# jQuery Javascript #}
         <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
         {# Bootstrap Javascript #}
-        <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js" integrity="sha384-FKyoEForCGlyvwx9Hj09JcYn3nv7wiPVlz7YYwJrWVcXK/BmnVDxM+D2scQbITxI" crossorigin="anonymous">
-        </script>
+        <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js"
+                integrity="sha384-FKyoEForCGlyvwx9Hj09JcYn3nv7wiPVlz7YYwJrWVcXK/BmnVDxM+D2scQbITxI"
+                crossorigin="anonymous"></script>
         {# Htmx Javascript #}
         {% htmx_cdn_script %}
         {# Select2 Javascript and CSS #}
@@ -72,6 +73,7 @@
         <script src="{% static 'js/select2_utils.js' %}"></script>
         <script src="{% static 'js/bootstrap_utils.js' %}"></script>
         <script src="{% static 'js/htmx_utils.js' %}"></script>
+        <script src="{% static 'js/live_charts.js' %}"></script>
         <script type="module" src="{% static 'js/threejs_utils.js' %}"></script>
         {# Some pages may require extra lines in the header such as loading extra libraries #}
         {% block extraheader %}{% endblock %}

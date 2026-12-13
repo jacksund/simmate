@@ -65,15 +65,6 @@ function showAlert(message) {
 function highlight(selector) {
     document.querySelector(selector).style.background = "yellow";
 }
-function extendPlotlyTrace(componentId, xData, yData, maxPoints=10000) {
-    var graphDiv = document.getElementById(componentId);
-    if (graphDiv) {
-        // Plotly.extendTraces(graphDiv, update, traceIndices, maxPoints)
-        Plotly.extendTraces(graphDiv, {x: [xData], y: [yData]}, [0], maxPoints);
-    } else {
-        console.warn("Graph div not found for componentId: " + componentId);
-    }
-}
 
 function showToast(message, title="Error", variant="danger", toastId="dynamic-toast") {
     let container = document.getElementById("toast-container");

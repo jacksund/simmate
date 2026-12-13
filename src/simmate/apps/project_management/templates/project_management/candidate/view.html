@@ -4,7 +4,9 @@
         <ul class="nav nav-tabs nav-bordered mb-3">
             {% include "data_explorer/for_view/tab_link.html" with target="overview-section" icon="house-door" label="Overview" active=True %}
             {% include "data_explorer/for_view/tab_link.html" with target="matchups-section" icon="arrow-left-right" label="Matchups" count=matchups__count %}
-            <li class="nav-item ms-auto align-self-center">{% include "data_explorer/for_view/update_button.html" %}</li>
+            <li class="nav-item ms-auto align-self-center">
+                {% include "data_explorer/for_view/update_button.html" %}
+            </li>
         </ul>
         <div class="tab-content">
             {# Overview #}

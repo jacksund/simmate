@@ -13,9 +13,9 @@ from django.utils import timezone
 from rich import print
 
 from simmate.database.core import DatabaseTable, table_column
-from simmate.utils import get_class, logger
+from simmate.utils import get_class, handle_sigterm, logger
 
-from .utils import get_available_resources, handle_sigterm
+from .utils import get_available_resources
 from .work_item import WorkerInterruptedError, WorkItem
 
 # This string is just something fancy to display in the console when a worker

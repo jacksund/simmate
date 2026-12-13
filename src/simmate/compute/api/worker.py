@@ -7,9 +7,8 @@ import requests
 from rich import print
 
 from simmate.config import settings
-from simmate.utils import get_class, logger
+from simmate.utils import get_class, handle_sigterm, logger
 
-from ..utils import handle_sigterm
 from ..work_item import WorkerInterruptedError
 
 HEADER_ART = r"""

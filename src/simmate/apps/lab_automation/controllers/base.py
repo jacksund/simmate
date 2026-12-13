@@ -24,3 +24,10 @@ class Controller(ABC):
             The calculated control output.
         """
         raise NotImplementedError
+
+    def reset(self):
+        """
+        Clears any state built up from past inputs (e.g. an integral), so that
+        the controller starts fresh. Call this when the device it controls is
+        turned back on. This does nothing for controllers without such state.
+        """

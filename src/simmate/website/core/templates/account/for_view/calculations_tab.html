@@ -15,7 +15,9 @@
                     <tbody>
                         {% for calc in user_calcs %}
                             <tr>
-                                <td class="ps-4 font-monospace small">{% foreign_key_link calc "run_id" truncate_chars=10 %}</td>
+                                <td class="ps-4 font-monospace small">
+                                    {% foreign_key_link calc "run_id" truncate_chars=10 %}
+                                </td>
                                 <td>
                                     <b>{{ calc.workflow_name }}</b>
                                 </td>

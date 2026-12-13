@@ -22,6 +22,7 @@ from .other import (
     get_class,
     get_hash_key,
     get_latest_version,
+    handle_sigterm,
     logger,
     str_to_datatype,
 )

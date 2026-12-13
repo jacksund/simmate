@@ -309,8 +309,6 @@ def reset_database(
     # instead of building the database from scratch, we instead download a
     # prebuilt database file.
     if settings.database_backend == "sqlite3" and use_prebuilt:
-        from simmate.database.utils import load_default_sqlite3_build
-
         logger.info("Setting up prebuilt database...")
         load_default_sqlite3_build()
 

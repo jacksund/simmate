@@ -1,0 +1,63 @@
+<div class="tab-pane show active" id="overview-section">
+    {# Live status and charts #}
+    {% htmx_component "stirring-hot-plate-overview-component" hot_plate_id=table_entry.id %}
+    {% include "lab_automation/stirring_hot_plate/for_view/controls_sidebar.html" with hot_plate=table_entry %}
+    {# Settings, which only change when the device restarts or its location is updated #}
+    <div class="row mt-4">
+        <div class="col-12 col-lg-6">
+            <div class="text-uppercase small text-muted fw-semibold border-bottom pb-1 mb-2">Device</div>
+            <dl class="row mb-4">
+                <dt class="col-6 col-sm-5 fw-normal text-muted">Location</dt>
+                <dd class="col-6 col-sm-7">
+                    {% if location_path %}
+                        {% include "inventory_management/for_view/location_breadcrumb.html" with link_last=True %}
+                    {% else %}
+                        --
+                    {% endif %}
+                </dd>
+                <dt class="col-6 col-sm-5 fw-normal text-muted">Remote control</dt>
+                <dd class="col-6 col-sm-7">
+                    {% if table_entry.remote_control %}
+                        On
+                    {% else %}
+                        <i class="bi bi-lock me-1"></i>Off (targets set on the device)
+                    {% endif %}
+                </dd>
+                <dt class="col-6 col-sm-5 fw-normal text-muted">Computer</dt>
+                <dd class="col-6 col-sm-7">
+                    {{ table_entry.computer_system|default:"--" }}
+                </dd>
+                <dt class="col-6 col-sm-5 fw-normal text-muted">Owner</dt>
+                <dd class="col-6 col-sm-7 mb-0">
+                    {{ table_entry.owner.username|default:"--" }}
+                </dd>
+            </dl>
+        </div>
+        <div class="col-12 col-lg-6">
+            <div class="text-uppercase small text-muted fw-semibold border-bottom pb-1 mb-2">Wiring</div>
+            {# a pin can be 0, so these only use "--" for None #}
+            <dl class="row mb-4">
+                <dt class="col-6 col-sm-5 fw-normal text-muted">Stirrer pin (forward)</dt>
+                <dd class="col-6 col-sm-7">
+                    {{ table_entry.stirrer_forward_pin|default_if_none:"--" }}
+                </dd>
+                <dt class="col-6 col-sm-5 fw-normal text-muted">Stirrer pin (backward)</dt>
+                <dd class="col-6 col-sm-7">
+                    {{ table_entry.stirrer_backward_pin|default_if_none:"--" }}
+                </dd>
+                <dt class="col-6 col-sm-5 fw-normal text-muted">Heater pin</dt>
+                <dd class="col-6 col-sm-7">
+                    {{ table_entry.heater_pin|default_if_none:"--" }}
+                </dd>
+                <dt class="col-6 col-sm-5 fw-normal text-muted">Temperature probe</dt>
+                <dd class="col-6 col-sm-7 mb-0 text-break">
+                    {% if table_entry.temp_sensor_id %}
+                        <code>{{ table_entry.temp_sensor_id }}</code>
+                    {% else %}
+                        --
+                    {% endif %}
+                </dd>
+            </dl>
+        </div>
+    </div>
+</div>

@@ -1,0 +1,23 @@
+{% extends "data_explorer/entries.html" %}
+{% block table_headers %}
+    {% table_header "timestamp" min_width=150 %}
+    {% table_header "hot_plate__name" "Hot Plate" min_width=150 %}
+    {% table_header "temperature" "Temperature (°C)" min_width=125 %}
+    {% table_header "target_temperature" "Target Temp (°C)" min_width=125 %}
+    {% table_header "stir_speed" min_width=100 %}
+    {% table_header "heater_duty" min_width=100 %}
+{% endblock %}
+{% block table_rows %}
+    <td class="text-nowrap">{{ entry.timestamp|date:"Y-m-d H:i:s" }}</td>
+    <td>{% foreign_key_link entry.hot_plate "name" %}</td>
+    <td>{{ entry.temperature|floatformat:"2"|default:"--" }}</td>
+    <td>
+        {% if entry.target_temperature is not None %}
+            {{ entry.target_temperature|floatformat:"-1" }}
+        {% else %}
+            Heater off
+        {% endif %}
+    </td>
+    <td>{{ entry.stir_speed|floatformat:"-2"|default:"--" }}</td>
+    <td>{{ entry.heater_duty|floatformat:"2"|default:"--" }}</td>
+{% endblock %}

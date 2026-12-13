@@ -14,7 +14,9 @@
         </tr>
         <tr>
             <td>InChI</td>
-            <td>{% include "core/base_data_types/molecule_copy_cell.html" with text_id="inchi_text" value=table_entry.inchi %}</td>
+            <td>
+                {% include "core/base_data_types/molecule_copy_cell.html" with text_id="inchi_text" value=table_entry.inchi %}
+            </td>
         </tr>
         <tr>
             <td>InChI Key</td>

@@ -73,7 +73,7 @@ Apps follow a consistent (though optional) layout depending on their purpose (si
 - **`migrations/`**: Auto-generated database migration files.
 - **`workflows/`**: App-specific workflows. Classes must be imported in `workflows/__init__.py` (or listed in its `__all__`) to be discovered.
 - **`inputs/` & `outputs/`**: File I/O utilities for external codes.
-- **`error_handlers/`**: `ErrorHandler` implementations to detect and fix runtime errors.
+- **`error_handlers/`**: `ErrorHandler` implementations to detect and fix runtime errors (or `DeviceErrorHandler` for hardware failures of lab devices, in `apps/lab_automation/`).
 - **`command_line/`**: Custom CLI subcommands.
 - **`urls.py`, `views.py`, `templates/`**: Web UI components (Django/HTMX).
 - **`components/`**: HTMX-based UI components (via `simmate.website.htmx.components`).
@@ -124,7 +124,7 @@ The web interface is built with Django and HTMX.
 - **`data_explorer/`**: App for searching and exploring database tables. Per-table write access is set by overriding `TableComponent.has_permission()` (checked on mount); hide buttons with the `{% user_can %}` template tag. Entry pages build their tab bar with `data_explorer/for_view/tab_link.html` (count badges) and put `data_explorer/for_view/update_button.html` at the bar's right end.
 - **`workflow_explorer/`**: App for submitting workflows and viewing results/analytics.
 - **`compute_management/`**: Compute dashboard, WorkItem/Worker tables, and routes for the worker REST API (served at `/apps/compute/`; views live in `compute/api/`).
-- **`htmx/`**: Base classes and utilities for HTMX-based components.
+- **`htmx/`**: Base classes and utilities for HTMX-based components (e.g. the `LiveCharts` mixin for live time-series charts that update without redrawing).
 
 ## Workflows and Execution (`src/simmate/workflows/` & `src/simmate/compute/`)
 
