@@ -37,6 +37,18 @@ def start(
         0,
         help="The starting stirrer speed, from -1 (full backward) to 1 (full forward).",
     ),
+    stir_on_time: float = typer.Option(
+        None,
+        help="Stir in cycles, running for this many seconds each cycle (e.g. 5). If not given, the stirrer runs continuously.",
+    ),
+    stir_off_time: float = typer.Option(
+        0,
+        help="Seconds to pause after each run of the stir cycle (e.g. 55). Needs --stir-on-time.",
+    ),
+    stir_alternate: bool = typer.Option(
+        False,
+        help="Reverse the stirrer's direction every cycle. Needs --stir-on-time.",
+    ),
     total_time: float = typer.Option(
         None,
         help="Seconds to run before stopping. If not given, it runs until it is stopped.",
@@ -64,6 +76,10 @@ def start(
     sync (unless --no-remote-control is given). With --offline, no server is
     used.
 
+    To stir in bursts, give a stir cycle. For example, `--stir-speed 0.2
+    --stir-on-time 5 --stir-off-time 55 --stir-alternate` stirs slowly for 5
+    seconds every minute and reverses direction each time.
+
     The wiring can be saved in your settings so that only the name is needed:
 
     ```yaml
@@ -85,6 +101,9 @@ def start(
     plate.start(
         temperature=temperature,
         stir_speed=stir_speed,
+        stir_on_time=stir_on_time,
+        stir_off_time=stir_off_time,
+        stir_alternate=stir_alternate,
         total_time=total_time,
         offline=offline,
         sync_interval=sync_interval,

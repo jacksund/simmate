@@ -60,6 +60,9 @@ plate.set_stir_speed(0.5)
 # Set the target temperature in Celsius
 plate.set_temperature(60.0)
 
+# Optionally, stir in bursts: 5 s every minute, alternating direction
+plate.set_stir_cycle(on_time=5, off_time=55, alternate=True)
+
 # Run the control loop to maintain temperature
 try:
     while True:
@@ -77,6 +80,37 @@ speed) strain the motor and can throw the stir bar. By default, the stirrer take
 2 seconds to go from stopped to full speed, so a full reversal takes 4 seconds.
 Change `plate.stir_ramp_time` to adjust this. `plate.stop()` skips the ramp and
 cuts the motor immediately.
+
+### Stir cycles
+
+By default, the stirrer runs continuously. To stir in bursts or to alternate
+direction, set a stir cycle. The stirrer runs at its stir speed for `on_time`
+seconds, pauses for `off_time` seconds, and then starts again. With
+`alternate=True`, it reverses direction every cycle, starting in the direction of
+its stir speed.
+
+| Pattern | Settings | Used for |
+| --- | --- | --- |
+| Continuous | `set_stir_cycle(None)` (the default) | Everyday stirring |
+| Pulse | `set_stir_cycle(5, 55)` | Gentle, occasional mixing (5 s every minute) |
+| Pulse & alternate | `set_stir_cycle(5, 55, alternate=True)` | Crystal growth and other setups that should be disturbed as little as possible |
+| Reverse every 30 s | `set_stir_cycle(30, 0, alternate=True)` | Breaking up vortexes, and mixing suspensions or viscous liquids |
+
+Some things to keep in mind:
+
+- Ramping up and down counts toward each time, so the cycles stay on schedule
+  (5 s on and 55 s off starts once every minute). At full speed, stopping takes
+  2 seconds and reversing takes 4, so a short `on_time` at a high speed may never
+  reach full speed.
+- The cycle restarts with its stir time whenever the speed or the cycle changes.
+- The cycle is timed on the Pi, so it keeps running while the server can't be
+  reached.
+
+From the command line, give the cycle when starting:
+
+```bash
+simmate-lab hotplate start "Hotplate 1" --stir-speed 0.2 --stir-on-time 5 --stir-off-time 55 --stir-alternate
+```
 
 ### Error handling
 
@@ -226,22 +260,27 @@ The wiring can also be given here (`--stirrer-pins 23 24 --heater-pin 16
 This runs until it is stopped (or for `--total-time` seconds). Every 5 seconds
 (`--sync-interval`) the hot plate saves a reading and checks the server for its
 current targets. If a target is left out, the heater stays off and the stirrer
-stays still.
+stays still. To start on a [stir cycle](#stir-cycles), add `--stir-on-time`,
+`--stir-off-time`, and `--stir-alternate`.
 
 To run the hot plate without a server (e.g. for testing the wiring), add
 `--offline`. Readings are then only saved to [CSV files on the
 Pi](#csv-files-on-the-pi).
 
-**3. Change targets or stop it.** Changes to the hot plate's `target_temperature`
-or `target_stir_speed` on the server are picked up at the next sync. The easiest
-way to change them is from the hot plate's card in the web UI (on the Lab
-Automation dashboard or the hot plate's own page). While it is running, its
-owner (or a superuser) sees a **Controls** button that opens a sidebar with
-heater and stirrer switches, a target temperature, and a stir speed and
-direction. The heater turns on from its switch or by setting a target
+**3. Change targets or stop it.** Changes to the hot plate's `target_temperature`,
+`target_stir_speed`, or [stir cycle](#stir-cycles) on the server are picked up
+at the next sync. The easiest way to change them is from the hot plate's card in
+the web UI (on the Lab Automation dashboard or the hot plate's own page). While
+it is running, its owner (or a superuser) sees a **Controls** button that opens a
+sidebar with heater and stirrer switches, a target temperature, and a stir speed
+and direction. Under **Pattern**, the stirrer can be switched from
+**Continuous** to **Cycle**, which shows its stir and pause times and an
+**Alternate direction** switch. The **Pulse**, **Pulse & alternate**, and
+**Reverse every 30 s** buttons fill these in with one click (they don't change
+the speed). The heater turns on from its switch or by setting a target
 temperature. The stirrer only turns on from its switch, so while it is off, its
-speed and direction are just what it will start with. These controls are locked
-while the hot plate is offline or has remote control off.
+speed, direction, and pattern are just what it will start with. These controls
+are locked while the hot plate is offline or has remote control off.
 
 The sidebar also has a **Power Off** button, which works even when the other
 controls are locked. It ends the program on the Pi, so the hot plate can only be
@@ -279,10 +318,78 @@ is still marked as running but hasn't synced in over a minute shows as
 **Offline**.
 
 Readings go to the **Stirring Hot Plate Readings** table. Each one has the
-temperature, target temperature, stir speed, and heater duty (the fraction of
-time the heater was on since the previous reading). This table isn't listed on the
+temperature, target temperature, stir speed, stir cycle (`stir_on_time`,
+`stir_off_time`, and `stir_alternate`), and heater duty (the fraction of time the
+heater was on since the previous reading). The stir speed is the speed the
+stirrer was set to, so during a cycle it doesn't show the pauses or reversals. This table isn't listed on the
 data explorer's home page, so open it with **All Readings** on the hot plate's
 page. Readings can be downloaded from there with `?format=csv`.
+
+#### Archived readings
+
+Each hot plate adds a reading every 5 seconds while it runs, which is about
+0.1 GB a month in the database. To keep the database small, old readings can be
+moved into parquet files every night (at 04:30) by the server's [scheduler](../../full_guides/compute/schedules.md).
+Turn this on in the server's settings:
+
+```yaml
+lab_automation:
+  archive_readings_after_days: 60
+```
+
+Readings are archived a whole month at a time, once all of the month is older
+than this. So with 60 days, the database keeps the last 60 to 91 days of
+readings. The hot plate's charts and the **Stirring Hot Plate Readings** table
+only show what is still in the database.
+
+Each month gets one file with the readings of every hot plate. These files are
+saved on the server and, when `s3.bucket` is set, uploaded to the private
+bucket (named `<bucket>-private`) under the same folder:
+
+```text
+~/simmate/lab_automation/archive/stirring_hot_plate_readings/
+├── 2026-10.parquet
+└── 2026-11.parquet
+```
+
+!!! warning
+    Readings are deleted from the database once their file is saved, and the
+    nightly database backups only go back a few days. Without `s3.bucket` (e.g.
+    on Kubernetes, where the server's disk doesn't last), set it before turning
+    archiving on, so that the files are kept somewhere safe.
+
+The files have the same columns as the table (with `hot_plate_id` for which
+hot plate each reading is from). To download them and load one hot plate's
+readings:
+
+```python
+from pathlib import Path
+
+import polars
+
+from simmate.database.external_connectors.s3 import SimmatePrivateS3Bucket
+
+folder = SimmatePrivateS3Bucket.sync_directory(
+    Path.home() / "hot_plate_readings",
+    "lab_automation/archive/stirring_hot_plate_readings",
+)
+df = (
+    polars.scan_parquet(folder / "*.parquet")
+    .filter(polars.col("hot_plate_id") == 1)
+    .collect()
+)
+```
+
+A month can also be loaded back into the database:
+
+```python
+from simmate.apps.lab_automation.models import StirringHotPlateReading
+
+StirringHotPlateReading.load_archive(folder / "2026-11.parquet")
+```
+
+To archive right away (e.g. with a different number of days), run
+`StirringHotPlateReading.archive_old(days=60)`.
 
 #### CSV files on the Pi
 
@@ -297,8 +404,11 @@ Each hot plate has a folder with one CSV file per day (by UTC date):
 ```
 
 The columns are the same as in the **Stirring Hot Plate Readings** table:
-`timestamp` (in UTC), `temperature`, `target_temperature`, `stir_speed`, and
-`heater_duty`. To load a day of readings:
+`timestamp` (in UTC), `temperature`, `target_temperature`, `stir_speed`,
+`stir_on_time`, `stir_off_time`, `stir_alternate`, and `heater_duty`. (Files from
+before the stir cycle columns were added only have the other columns. A file
+from the day the Pi was updated can have both kinds of rows, so its newer rows
+have more columns than its header.) To load a day of readings:
 
 ```python
 from pathlib import Path

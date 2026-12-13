@@ -60,5 +60,40 @@ class StirringHotPlate(Device):
     target_stir_speed = table_column.FloatField(default=0)
     """
     The stirrer speed, from -1 (full speed backward) to 1 (full speed
-    forward). 0 stops the stirrer.
+    forward). 0 stops the stirrer. When the stir cycle alternates direction,
+    this is the direction of its first run.
     """
+
+    stir_on_time = table_column.FloatField(blank=True, null=True)
+    """
+    How long (in seconds) the stirrer runs in each stir cycle, including
+    ramping up. When empty, the stirrer runs continuously.
+    """
+
+    stir_off_time = table_column.FloatField(default=0)
+    """
+    How long (in seconds) the stirrer pauses after each run of the stir cycle,
+    including ramping down. 0 goes straight into the next run.
+    """
+
+    stir_alternate = table_column.BooleanField(default=False)
+    """
+    Whether the stirrer reverses direction every stir cycle.
+    """
+
+    # -------------------------------------------------------------------------
+
+    @property
+    def stir_cycle_label(self) -> str:
+        """
+        A short description of the stir cycle for the web UI (e.g. "5 s on /
+        55 s off, alternating").
+        """
+        if self.stir_on_time is None:
+            return "Continuous"
+        if not self.stir_off_time:
+            if self.stir_alternate:
+                return f"Reverses every {self.stir_on_time:g} s"
+            return "Continuous"  # it never pauses or reverses
+        label = f"{self.stir_on_time:g} s on / {self.stir_off_time:g} s off"
+        return label + (", alternating" if self.stir_alternate else "")

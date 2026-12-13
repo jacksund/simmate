@@ -413,6 +413,10 @@ class SimmateSettings:
                 # its name (e.g. "Hotplate 1"). For example:
                 #   {"Hotplate 1": {"stirrer_pins": [23, 24], "heater_pin": 16}}
                 "hotplates": {},
+                # Hot plate readings older than this many days are moved out of
+                # the database and into monthly parquet files every night (see
+                # `StirringHotPlateReading.archive_old`). None keeps them all.
+                "archive_readings_after_days": None,
             },
             "materials_project": {
                 "api_key": None,

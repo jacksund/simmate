@@ -94,6 +94,11 @@
                     in reverse
                 {% endif %}
                 at <span class="fw-semibold text-body">{{ target_stir_speed|floatformat:"0" }}%</span>
+                {% if has_stir_cycle %}
+                    <div>
+                        <i class="bi bi-arrow-left-right me-1"></i>{{ hot_plate.stir_cycle_label }}
+                    </div>
+                {% endif %}
             {% else %}
                 Off
             {% endif %}
@@ -114,9 +119,15 @@
                step="5"
                value="{{ stir_speed_setpoint }}"
                oninput="document.getElementById('{{ component.component_id }}-stir-speed-label').textContent = this.value + '%'"
-               {% htmx_post method_name="set_stir_speed" %}>
+               {% htmx_post method_name="update_stirrer" %}>
         {# djlint:on #}
-        <div class="form-label small mt-2">Direction</div>
+        <div class="form-label small mt-2">
+            {% if stir_pattern == "cycle" and stir_alternate %}
+                Starting direction
+            {% else %}
+                Direction
+            {% endif %}
+        </div>
         {# djlint:off #}
         <div class="btn-group w-100" role="group" aria-label="Stir direction">
             <input id="{{ component.component_id }}-stir-forward"
@@ -125,7 +136,7 @@
                    name="stir_direction"
                    value="forward"
                    {% if stir_direction == "forward" %}checked{% endif %}
-                   {% htmx_post method_name="change_stir_direction" %}>
+                   {% htmx_post method_name="update_stirrer" %}>
             <label class="btn btn-sm btn-outline-primary" for="{{ component.component_id }}-stir-forward">
                 <i class="bi bi-arrow-clockwise me-1"></i>Forward
             </label>
@@ -135,12 +146,93 @@
                    name="stir_direction"
                    value="reverse"
                    {% if stir_direction == "reverse" %}checked{% endif %}
-                   {% htmx_post method_name="change_stir_direction" %}>
+                   {% htmx_post method_name="update_stirrer" %}>
             <label class="btn btn-sm btn-outline-primary" for="{{ component.component_id }}-stir-reverse">
                 <i class="bi bi-arrow-counterclockwise me-1"></i>Reverse
             </label>
         </div>
         {# djlint:on #}
+        {# Stir cycle #}
+        <div class="form-label small mt-3">Pattern</div>
+        {# djlint:off #}
+        <div class="btn-group w-100" role="group" aria-label="Stir pattern">
+            <input id="{{ component.component_id }}-stir-continuous"
+                   class="btn-check"
+                   type="radio"
+                   name="stir_pattern"
+                   value="continuous"
+                   {% if stir_pattern == "continuous" %}checked{% endif %}
+                   {% htmx_post method_name="update_stirrer" %}>
+            <label class="btn btn-sm btn-outline-primary" for="{{ component.component_id }}-stir-continuous">
+                <i class="bi bi-infinity me-1"></i>Continuous
+            </label>
+            <input id="{{ component.component_id }}-stir-cycle"
+                   class="btn-check"
+                   type="radio"
+                   name="stir_pattern"
+                   value="cycle"
+                   {% if stir_pattern == "cycle" %}checked{% endif %}
+                   {% htmx_post method_name="update_stirrer" %}>
+            <label class="btn btn-sm btn-outline-primary" for="{{ component.component_id }}-stir-cycle">
+                <i class="bi bi-arrow-left-right me-1"></i>Cycle
+            </label>
+        </div>
+        {# djlint:on #}
+        {% if stir_pattern == "cycle" %}
+            {# djlint:off #}
+            <div class="input-group input-group-sm mt-2">
+                <label class="input-group-text" for="{{ component.component_id }}-stir-on-time">Stir</label>
+                <input id="{{ component.component_id }}-stir-on-time"
+                       name="stir_on_time_setpoint"
+                       class="form-control"
+                       type="number"
+                       min="1"
+                       step="any"
+                       {% if stir_on_time_setpoint is not None %}value="{{ stir_on_time_setpoint|stringformat:'g' }}"{% endif %}
+                       {% htmx_post method_name="update_stirrer" trigger="keyup[key=='Enter']" %}>
+                <span class="input-group-text">s</span>
+                <label class="input-group-text" for="{{ component.component_id }}-stir-off-time">Pause</label>
+                <input id="{{ component.component_id }}-stir-off-time"
+                       name="stir_off_time_setpoint"
+                       class="form-control"
+                       type="number"
+                       min="0"
+                       step="any"
+                       {% if stir_off_time_setpoint is not None %}value="{{ stir_off_time_setpoint|stringformat:'g' }}"{% endif %}
+                       {% htmx_post method_name="update_stirrer" trigger="keyup[key=='Enter']" %}>
+                <span class="input-group-text">s</span>
+                <button type="button"
+                        class="btn btn-primary"
+                        {% htmx_post method_name="update_stirrer" trigger="click" %}
+                        hx-disabled-elt="this">Set</button>
+            </div>
+            <div class="form-check form-switch mt-2">
+                <input id="{{ component.component_id }}-stir-alternate"
+                       name="stir_alternate"
+                       class="form-check-input"
+                       type="checkbox"
+                       role="switch"
+                       value="true"
+                       {% if stir_alternate %}checked{% endif %}
+                       {% htmx_post method_name="update_stirrer" %}>
+                <label class="form-check-label small" for="{{ component.component_id }}-stir-alternate">
+                    Alternate direction each cycle
+                </label>
+            </div>
+            {# djlint:on #}
+        {% endif %}
+        {# Quick presets, which fill in the cycle (and apply it if the stirrer is on) #}
+        <div class="d-flex flex-wrap gap-1 mt-2">
+            {% for preset in component.stir_cycle_presets %}
+                {# djlint:off #}
+                <button type="button"
+                        class="btn btn-sm {% if stir_pattern == 'cycle' and stir_on_time_setpoint == preset.on_time and stir_off_time_setpoint == preset.off_time and stir_alternate == preset.alternate %}btn-secondary{% else %}btn-outline-secondary{% endif %}"
+                        hx-vals='{"preset": {{ forloop.counter0 }}}'
+                        {% htmx_post method_name="set_stir_cycle_preset" trigger="click" %}
+                        hx-disabled-elt="this">{{ preset.label }}</button>
+                {# djlint:on #}
+            {% endfor %}
+        </div>
         <hr class="my-4">
         <p class="small text-muted mb-0">
             <i class="bi bi-info-circle me-1"></i>The hot plate picks up changes at its next sync, within a few seconds.

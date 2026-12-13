@@ -105,7 +105,17 @@ class StirringHotPlateCardComponent(LiveCharts, HtmxComponent):
             temperature_syncing = (
                 latest.target_temperature != hot_plate.target_temperature
             )
-            stir_syncing = latest.stir_speed != hot_plate.target_stir_speed
+            stir_syncing = (
+                latest.stir_speed,
+                latest.stir_on_time,
+                latest.stir_off_time,
+                latest.stir_alternate,
+            ) != (
+                hot_plate.target_stir_speed,
+                hot_plate.stir_on_time,
+                hot_plate.stir_off_time,
+                hot_plate.stir_alternate,
+            )
         else:
             temperature_syncing = stir_syncing = False
 
@@ -143,9 +153,9 @@ class StirringHotPlateOverviewComponent(StirringHotPlateCardComponent):
 class StirringHotPlateControlsComponent(HtmxComponent):
     """
     The controls of a stirring hot plate, laid out like its front panel: a
-    heater switch & target temperature, a stirrer switch, speed, and
-    direction, and a button to power it off. Shown in a sidebar that is opened
-    from the hot plate's card or page (see
+    heater switch & target temperature, a stirrer switch, speed, direction,
+    and stir cycle (with quick presets), and a button to power it off. Shown in
+    a sidebar that is opened from the hot plate's card or page (see
     "lab_automation/stirring_hot_plate/for_view/controls_sidebar.html").
 
     The heater turns on from its switch or by setting a temperature. The
@@ -175,13 +185,27 @@ class StirringHotPlateControlsComponent(HtmxComponent):
     reached.
     """
 
+    stir_cycle_presets: list[dict] = [
+        dict(label="Pulse", on_time=5, off_time=55, alternate=False),
+        dict(label="Pulse & alternate", on_time=5, off_time=55, alternate=True),
+        dict(label="Reverse every 30 s", on_time=30, off_time=0, alternate=True),
+    ]
+    """
+    The quick buttons for common stir cycles, each with a `label`, `on_time` and
+    `off_time` (in seconds), and `alternate`. They set the cycle only, because
+    the right speed depends on the stir bar and vessel.
+    """
+
     def get_context(self):
         ctx = super().get_context()
         hot_plate = StirringHotPlate.objects.get(id=self.hot_plate_id)
         target_stir_speed = hot_plate.target_stir_speed * 100
+        # the cycle inputs start from the saved cycle, or else 5 s every minute
+        has_cycle = hot_plate.stir_on_time is not None
         ctx.update(
             hot_plate=hot_plate,
             target_stir_speed=abs(target_stir_speed),
+            has_stir_cycle=has_cycle,
             unavailable_reason=self._get_unavailable_reason(hot_plate),
             can_power_off=(
                 hot_plate.is_operator(getattr(self.request, "user", None))
@@ -202,8 +226,25 @@ class StirringHotPlateControlsComponent(HtmxComponent):
                 "stir_direction",
                 "reverse" if target_stir_speed < 0 else "forward",
             ),
+            stir_pattern=self.form_data.get(
+                "stir_pattern", "cycle" if has_cycle else "continuous"
+            ),
+            stir_on_time_setpoint=self.form_data.get(
+                "stir_on_time_setpoint", hot_plate.stir_on_time if has_cycle else 5
+            ),
+            stir_off_time_setpoint=self.form_data.get(
+                "stir_off_time_setpoint", hot_plate.stir_off_time if has_cycle else 55
+            ),
+            stir_alternate=self.form_data.get(
+                "stir_alternate", hot_plate.stir_alternate
+            ),
         )
         return ctx
+
+    def post_parse(self):
+        # An unchecked switch isn't posted, so without this, the alternate
+        # switch would stay on in `form_data` after it is turned off
+        self.post_data.setdefault("stir_alternate", False)
 
     def _get_unavailable_reason(self, hot_plate: StirringHotPlate) -> str | None:
         """
@@ -286,7 +327,8 @@ class StirringHotPlateControlsComponent(HtmxComponent):
 
     def stirrer_on(self):
         """
-        Turns the stirrer on at the speed and direction in the inputs.
+        Turns the stirrer on at the speed, direction, and stir cycle in the
+        inputs, or moves a stirrer that is already on to them.
         """
         hot_plate = StirringHotPlate.objects.get(id=self.hot_plate_id)
         if self._get_unavailable_reason(hot_plate):
@@ -296,18 +338,31 @@ class StirringHotPlateControlsComponent(HtmxComponent):
             self.action_error = "Pick a stir speed from 5 to 100%."
             return
         sign = -1 if self.form_data.get("stir_direction") == "reverse" else 1
-        StirringHotPlate.objects.filter(id=hot_plate.id).update(
-            target_stir_speed=sign * speed / 100
-        )
 
-    def set_stir_speed(self):
-        """
-        Applies the slider's speed to a running stirrer. When the stirrer is
-        off, nothing is saved and the speed is used when it next starts.
-        """
-        hot_plate = StirringHotPlate.objects.get(id=self.hot_plate_id)
-        if hot_plate.target_stir_speed:
-            self.stirrer_on()
+        if self.form_data.get("stir_pattern") == "cycle":
+            on_time = self.form_data.get("stir_on_time_setpoint")
+            off_time = self.form_data.get("stir_off_time_setpoint")
+            # blank inputs are parsed as None (and negative numbers as text)
+            if (
+                not isinstance(on_time, (int, float))
+                or not isinstance(off_time, (int, float))
+                or on_time < 1
+                or off_time < 0
+            ):
+                self.action_error = (
+                    "Enter a stir time of at least 1 s and a pause of 0 s or more."
+                )
+                return
+            alternate = bool(self.form_data.get("stir_alternate"))
+        else:
+            on_time, off_time, alternate = None, 0, False
+
+        StirringHotPlate.objects.filter(id=hot_plate.id).update(
+            target_stir_speed=sign * speed / 100,
+            stir_on_time=on_time,
+            stir_off_time=off_time,
+            stir_alternate=alternate,
+        )
 
     def stirrer_off(self):
         hot_plate = StirringHotPlate.objects.get(id=self.hot_plate_id)
@@ -315,18 +370,30 @@ class StirringHotPlateControlsComponent(HtmxComponent):
             return
         StirringHotPlate.objects.filter(id=hot_plate.id).update(target_stir_speed=0)
 
-    def change_stir_direction(self):
+    def update_stirrer(self):
         """
-        Applies the direction to a running stirrer. When the stirrer is off,
-        nothing is saved and the direction is used when it next starts.
+        Applies the stirrer inputs (speed, direction, and stir cycle) to a
+        running stirrer. Used by every stirrer input except its switch. When
+        the stirrer is off, nothing is saved and the inputs are used when it
+        next starts.
         """
         hot_plate = StirringHotPlate.objects.get(id=self.hot_plate_id)
-        if self._get_unavailable_reason(hot_plate) or not hot_plate.target_stir_speed:
-            return
-        sign = -1 if self.form_data.get("stir_direction") == "reverse" else 1
-        StirringHotPlate.objects.filter(id=hot_plate.id).update(
-            target_stir_speed=sign * abs(hot_plate.target_stir_speed)
+        if hot_plate.target_stir_speed:
+            self.stirrer_on()
+
+    def set_stir_cycle_preset(self):
+        """
+        Fills the stir cycle inputs from one of the `stir_cycle_presets` (its
+        index is posted as "preset") and applies them to a running stirrer.
+        """
+        preset = self.stir_cycle_presets[int(self.post_data.get("preset"))]
+        self.form_data.update(
+            stir_pattern="cycle",
+            stir_on_time_setpoint=preset["on_time"],
+            stir_off_time_setpoint=preset["off_time"],
+            stir_alternate=preset["alternate"],
         )
+        self.update_stirrer()
 
 
 class StirringHotPlateComponent(TableComponent, LocationInput):

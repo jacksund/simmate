@@ -10,6 +10,7 @@
         {% endif %}
         {% if hot_plate.target_stir_speed %}
             Set <span class="fw-semibold text-body">{{ target_stir_speed|floatformat:"0" }} %</span>
+            {% if hot_plate.stir_on_time is not None %}· {{ hot_plate.stir_cycle_label }}{% endif %}
         {% else %}
             Stirrer off
         {% endif %}

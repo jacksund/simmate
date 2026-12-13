@@ -50,6 +50,9 @@ class StirringHotPlate:
     plate.set_stir_speed(0.5)
     plate.set_temperature(50.0)
 
+    # Optionally, stir in bursts (here 5 s every minute, alternating direction)
+    plate.set_stir_cycle(on_time=5, off_time=55, alternate=True)
+
     # Run control loop
     try:
         while True:
@@ -200,7 +203,24 @@ class StirringHotPlate:
         self.stir_speed = 0
         """
         The stirrer speed that was last set (from -1.0 to 1.0). The motor may
-        still be ramping to it (its speed right now is `self.stirrer.value`).
+        still be ramping to it, or be paused or reversed by the stir cycle (its
+        speed right now is `self.stirrer.value`).
+        """
+
+        self.stir_on_time = None
+        """
+        How long (in seconds) the stirrer runs in each cycle, or None if it
+        stirs continuously. See `set_stir_cycle`.
+        """
+
+        self.stir_off_time = 0
+        """
+        How long (in seconds) the stirrer pauses after each run of the cycle.
+        """
+
+        self.stir_alternate = False
+        """
+        Whether the stirrer reverses direction every cycle.
         """
 
         self.temperature = None
@@ -249,29 +269,106 @@ class StirringHotPlate:
         Sets the stirrer speed. The motor ramps to it in the background (see
         `stir_ramp_time`), slowing to a stop first when changing direction.
 
+        The stir cycle (see `set_stir_cycle`) is kept, but it restarts with its
+        stir time.
+
         Args:
             speed: A value between -1.0 and 1.0. Positive values spin forward,
-                negative values spin backward. 0 stops the stirrer.
+                negative values spin backward. 0 stops the stirrer. When the
+                cycle alternates, this is the direction of its first run.
         """
         if not -1 <= speed <= 1:
             raise ValueError(f"Stirrer speed must be from -1.0 to 1.0, not {speed}")
         logger.info(f"Setting stirrer speed to {speed}")
         self.stir_speed = speed
+        self._run_stirrer()
 
+    def set_stir_cycle(
+        self,
+        on_time: float | None,
+        off_time: float = 0,
+        alternate: bool = False,
+    ):
+        """
+        Sets the stirrer to run in cycles: it stirs at `stir_speed` for
+        `on_time`, pauses for `off_time`, and then starts again (reversing
+        first, if `alternate`). For example, `set_stir_cycle(5, 55, True)` stirs
+        for 5 s every minute and alternates direction, and
+        `set_stir_cycle(30, 0, True)` stirs nonstop but reverses every 30 s.
+
+        Ramping up and down counts toward each time, so the cycles stay on
+        schedule. The cycle restarts with its stir time whenever this or
+        `set_stir_speed` is called.
+
+        Args:
+            on_time: How long (in seconds) the stirrer runs in each cycle. None
+                stirs continuously.
+            off_time: How long (in seconds) the stirrer pauses after each run. 0
+                goes straight into the next run.
+            alternate: Whether to reverse direction every cycle.
+        """
+        if on_time is None:
+            if off_time or alternate:
+                raise ValueError("A pause or alternating direction needs an on_time")
+            logger.info("Setting stirrer to run continuously")
+        else:
+            if on_time <= 0 or off_time < 0:
+                raise ValueError(
+                    "The stir cycle needs an on_time above 0 and an off_time of 0 "
+                    f"or more, not {on_time} and {off_time}"
+                )
+            logger.info(
+                f"Setting stir cycle to {on_time} s on, {off_time} s off"
+                + (", alternating direction" if alternate else "")
+            )
+        self.stir_on_time = on_time
+        self.stir_off_time = off_time
+        self.stir_alternate = alternate
+        self._run_stirrer()
+
+    def _run_stirrer(self):
+        """
+        Runs the stirrer at `stir_speed` and on its stir cycle, from gpiozero's
+        background thread. This replaces any ramp or cycle in progress. Used by
+        `set_stir_speed` and `set_stir_cycle`.
+        """
+        speed = self.stir_speed
+        on_time = self.stir_on_time
+        off_time = self.stir_off_time
+        alternate = self.stir_alternate
         step = self.stirrer.source_delay / self.stir_ramp_time
 
-        def ramp():
+        def run():
             current = self.stirrer.value
-            while current != speed:
-                if current < speed:
-                    current = min(current + step, speed)
-                else:
-                    current = max(current - step, speed)
-                yield current
+            direction = 1
+            # Each phase ends at a set time from the start of the first one, so
+            # time spent ramping doesn't make the cycles drift
+            phase_end = time.monotonic()
+            while True:
+                phases = [(direction * speed, on_time)]
+                if off_time:
+                    phases.append((0, off_time))
+                for target, duration in phases:
+                    while current != target:
+                        if current < target:
+                            current = min(current + step, target)
+                        else:
+                            current = max(current - step, target)
+                        yield current
+                    if not on_time or not speed:
+                        return  # no cycle, so the motor holds this speed
+                    # gpiozero only stops a source between values, so the speed
+                    # is held by repeating it (rather than sleeping). This lets
+                    # a new speed or `stop` take effect right away.
+                    phase_end += duration
+                    while time.monotonic() < phase_end:
+                        yield current
+                if alternate:
+                    direction = -direction
 
-        # gpiozero sets the motor to each value from a background thread. This
-        # also replaces any ramp that is still in progress.
-        self.stirrer.source = ramp()
+        # gpiozero sets the motor to each value from a background thread, every
+        # `source_delay` seconds
+        self.stirrer.source = run()
 
     def set_temperature(self, temperature: float | None):
         """
@@ -377,6 +474,9 @@ class StirringHotPlate:
         self,
         temperature: float = None,
         stir_speed: float = 0,
+        stir_on_time: float = None,
+        stir_off_time: float = 0,
+        stir_alternate: bool = False,
         total_time: float = None,
         offline: bool = False,
         sync_interval: float = 5,
@@ -395,8 +495,8 @@ class StirringHotPlate:
 
         The hot plate then sends the reading to the server and gets back its
         current targets. So changing the targets on the server (e.g.
-        `target_temperature` of the `StirringHotPlate` table) updates the
-        running hot plate, and setting its `shutdown_flag` stops it. With
+        `target_temperature` or `stir_on_time` of the `StirringHotPlate` table)
+        updates the running hot plate, and setting its `shutdown_flag` stops it. With
         `remote_control=False`, target changes from the server are ignored, but
         the server can still stop the hot plate.
 
@@ -423,6 +523,11 @@ class StirringHotPlate:
             temperature: The starting target temperature in Celsius. None
                 keeps the heater off.
             stir_speed: The starting stirrer speed (between -1.0 and 1.0).
+            stir_on_time: The starting stir cycle's run time in seconds (see
+                `set_stir_cycle`). None stirs continuously.
+            stir_off_time: The starting stir cycle's pause time in seconds.
+            stir_alternate: Whether the starting stir cycle reverses direction
+                every cycle.
             total_time: The time (in seconds) to run before stopping. If
                 None, it runs until it is stopped.
             offline: Whether to run without a Simmate server. When True,
@@ -466,6 +571,9 @@ class StirringHotPlate:
                     computer_system=platform.node(),
                     target_temperature=temperature,
                     target_stir_speed=stir_speed,
+                    stir_on_time=stir_on_time,
+                    stir_off_time=stir_off_time,
+                    stir_alternate=stir_alternate,
                     remote_control=remote_control,
                 ),
                 timeout=10,
@@ -496,6 +604,8 @@ class StirringHotPlate:
         logger.info(f"Saving readings to {readings_dir}")
 
         self.set_temperature(temperature)
+        # the cycle is set first, so that the stirrer starts on it
+        self.set_stir_cycle(stir_on_time, stir_off_time, stir_alternate)
         self.set_stir_speed(stir_speed)
 
         self._ticks = 0
@@ -538,6 +648,18 @@ class StirringHotPlate:
                     and self.error is self._reported_error
                 ):
                     self.set_temperature(targets["target_temperature"])
+                # (`get` so that an older server without stir cycles still works)
+                stir_cycle = (
+                    targets.get("stir_on_time"),
+                    targets.get("stir_off_time", 0),
+                    targets.get("stir_alternate", False),
+                )
+                if stir_cycle != (
+                    self.stir_on_time,
+                    self.stir_off_time,
+                    self.stir_alternate,
+                ):
+                    self.set_stir_cycle(*stir_cycle)
                 if targets["target_stir_speed"] != self.stir_speed:
                     self.set_stir_speed(targets["target_stir_speed"])
 
@@ -620,6 +742,9 @@ class StirringHotPlate:
             temperature=self.temperature,
             target_temperature=self.temp_controller.setpoint,
             stir_speed=self.stir_speed,
+            stir_on_time=self.stir_on_time,
+            stir_off_time=self.stir_off_time,
+            stir_alternate=self.stir_alternate,
             heater_duty=heater_duty,
         )
 

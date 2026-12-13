@@ -46,6 +46,9 @@ def start_stirring_hot_plate(request):
         "computer_system": "raspberrypi",
         "target_temperature": 60.0,  (or null for heater off)
         "target_stir_speed": 0.5,
+        "stir_on_time": 5,  (or null to stir continuously)
+        "stir_off_time": 55,
+        "stir_alternate": true,
         "remote_control": true
     }
     """
@@ -76,6 +79,9 @@ def start_stirring_hot_plate(request):
     hot_plate.computer_system = data["computer_system"]
     hot_plate.target_temperature = data.get("target_temperature")
     hot_plate.target_stir_speed = data.get("target_stir_speed", 0)
+    hot_plate.stir_on_time = data.get("stir_on_time")
+    hot_plate.stir_off_time = data.get("stir_off_time", 0)
+    hot_plate.stir_alternate = data.get("stir_alternate", False)
     hot_plate.remote_control = data.get("remote_control", True)
     hot_plate.status = "Running"
     hot_plate.error = None
@@ -118,6 +124,9 @@ def sync_stirring_hot_plate(request, hot_plate_id: int):
                 "temperature": 58.2,
                 "target_temperature": 60.0,
                 "stir_speed": 0.5,
+                "stir_on_time": 5,
+                "stir_off_time": 55,
+                "stir_alternate": true,
                 "heater_duty": 0.35
             },
             ...
@@ -154,6 +163,9 @@ def sync_stirring_hot_plate(request, hot_plate_id: int):
                 temperature=reading.get("temperature"),
                 target_temperature=reading.get("target_temperature"),
                 stir_speed=reading.get("stir_speed"),
+                stir_on_time=reading.get("stir_on_time"),
+                stir_off_time=reading.get("stir_off_time"),
+                stir_alternate=reading.get("stir_alternate"),
                 heater_duty=reading.get("heater_duty"),
             )
             for reading in readings
@@ -168,9 +180,19 @@ def sync_stirring_hot_plate(request, hot_plate_id: int):
     # the source of truth for their own targets. Otherwise, we leave them
     # alone so that we never overwrite changes made since the last sync.
     if not hot_plate.remote_control and readings:
-        hot_plate.target_temperature = readings[-1].get("target_temperature")
-        hot_plate.target_stir_speed = readings[-1].get("stir_speed") or 0
-        update_fields += ["target_temperature", "target_stir_speed"]
+        latest = readings[-1]
+        hot_plate.target_temperature = latest.get("target_temperature")
+        hot_plate.target_stir_speed = latest.get("stir_speed") or 0
+        hot_plate.stir_on_time = latest.get("stir_on_time")
+        hot_plate.stir_off_time = latest.get("stir_off_time") or 0
+        hot_plate.stir_alternate = latest.get("stir_alternate") or False
+        update_fields += [
+            "target_temperature",
+            "target_stir_speed",
+            "stir_on_time",
+            "stir_off_time",
+            "stir_alternate",
+        ]
 
     is_new_error = False
     if "error" in request.data:
@@ -232,6 +254,9 @@ def sync_stirring_hot_plate(request, hot_plate_id: int):
         {
             "target_temperature": hot_plate.target_temperature,
             "target_stir_speed": hot_plate.target_stir_speed,
+            "stir_on_time": hot_plate.stir_on_time,
+            "stir_off_time": hot_plate.stir_off_time,
+            "stir_alternate": hot_plate.stir_alternate,
             "shutdown_flag": hot_plate.shutdown_flag,
         }
     )
