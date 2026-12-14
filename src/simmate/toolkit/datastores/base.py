@@ -518,11 +518,12 @@ class Datastore:
         return datastore_id // cls.datastore_id_multiplier
 
     @classmethod
-    def _id_to_chunk_key(cls, string_id: str) -> int:
+    def _id_to_chunk_key(cls, string_id: str | int) -> int:
         """
-        Converts a string ID to its corresponding chunk_key.
+        Converts an ID to its corresponding chunk_key. Integer IDs are hashed
+        as strings, which matches `add_chunk_key_column`.
         """
-        return get_chunk_key(string_id, cls.num_chunks)
+        return get_chunk_key(str(string_id), cls.num_chunks)
 
     @update_column(column_name="chunk_key")
     def add_chunk_key_column(

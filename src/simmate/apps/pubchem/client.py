@@ -1,85 +1,187 @@
-from contextlib import suppress
+import hashlib
+import time
 
 import requests
-from bs4 import BeautifulSoup
 
 from simmate.config import settings
 from simmate.toolkit import Molecule
-from simmate.utils import download_file, get_directory, logger
+from simmate.utils import chunk_list, download_file, get_directory, logger
 
 
 class PubChemClient:
+    """
+    A client for downloading compound data from
+    [PubChem](https://pubchem.ncbi.nlm.nih.gov/).
+
+    Data comes from two places:
+
+    - Bulk files for *all* compounds (~125 million), from the "Extras" folder
+      of PubChem's FTP site. These are used to build the
+      `PubChemCompoundDatastore`.
+    - The PUG-REST API, for a few compounds at a time. This is used when the
+      datastore is not built.
+
+    Useful links:
+    - [Bulk downloads](https://ftp.ncbi.nlm.nih.gov/pubchem/Compound/)
+    - [Bulk file descriptions](https://ftp.ncbi.nlm.nih.gov/pubchem/Compound/Extras/README-Extras)
+    - [PUG-REST docs](https://pubchem.ncbi.nlm.nih.gov/docs/pug-rest)
+    """
+
     # DEV-NOTE:
     # You can do a lot of this with PubChemPy, but that package hasn't been updated
     # since 2016, and it's pretty outdated. We just implement our version
     # here that uses requests instead of urlopen
 
     PUBCHEM_URL_BASE = "https://pubchem.ncbi.nlm.nih.gov/rest"
-    PUBCHEM_DATA_ENDPOINT = "property/Title,CanonicalSMILES/JSON"
 
-    @classmethod
-    def _get_data_from_endpoint(cls, url: str) -> dict:
-        cid_api_url = cls.PUBCHEM_URL_BASE + url + cls.PUBCHEM_DATA_ENDPOINT
-        cid_response = requests.get(cid_api_url)
-        cid_response.raise_for_status()
-        cid_data = cid_response.json()
+    EXTRAS_URL = "https://ftp.ncbi.nlm.nih.gov/pubchem/Compound/Extras/"
 
-        # parse out into Simmate format
-        props = cid_data["PropertyTable"]["Properties"][0]
-        smiles = props["ConnectivitySMILES"]  # BUG: why a name change?
-        cid_data_cleaned = {
-            "pubchem_id": props["CID"],
-            "common_name": props["Title"],
-            "molecule": Molecule.from_smiles(smiles),
-            "molecule_original": smiles,
-        }
+    raw_directory = settings.config_directory / "pubchem" / "raw"
+    """
+    Where the bulk files are downloaded to.
+    """
 
-        # extra url hit for synonyms & other metadata once we have the CID
-        # OPTIMIZE: see methods below for grabbing a comopunds FULL dataset
-        # For now I just want cas_number
-        # cid_data_cleaned["cas_number"] = cls.get_cas_from_cid(props["CID"])
+    extras_files: dict[str, list[str]] = {
+        "CID-SMILES.gz": ["id", "smiles"],
+        "CID-InChI-Key.gz": ["id", "inchi", "inchi_key"],
+        "CID-Title.gz": ["id", "title"],
+        "CID-IUPAC.gz": ["id", "iupac_name"],
+        "CID-Parent.gz": ["id", "parent_cid"],
+        "CID-Synonym-filtered.gz": ["id", "synonym"],
+        "CID-Identifiers.tsv.gz": ["id", "value", "id_type"],
+    }
+    """
+    The bulk files that are used, mapped to their column names. All are
+    tab-separated with no header row, and are sorted by CID. Synonyms and
+    identifiers have one row per value, so a CID can have many rows.
 
-        return cid_data_cleaned
-
-    # -------------------------------------------------------------------------
-
-    @classmethod
-    def get_data_from_name(cls, name: str) -> dict:
-        return cls._get_data_from_endpoint(f"/pug/compound/name/{name}/")
-
-    @classmethod
-    def get_data_from_cas_number(cls, cas_number: str) -> dict:
-        # There really isn't a CAS lookup, but searching the name endpoint
-        # using the CAS number gives good results
-        return cls.get_data_from_name(name=cas_number)
-
-    @classmethod
-    def get_data_from_molecule(cls, molecule: Molecule) -> dict:
-        query_inchi_key = molecule.to_inchi_key()
-        return cls._get_data_from_endpoint(f"/pug/compound/inchikey/{query_inchi_key}/")
+    PubChem regenerates these files with every dump, so they always match the
+    current state of the database.
+    """
 
     # -------------------------------------------------------------------------
 
     @classmethod
-    def get_cas_from_cid(cls, cid: int) -> str:
+    def download_source_data(cls):
+        """
+        Downloads PubChem's bulk files (~13 GB) to `raw_directory`.
 
+        Files that already match the md5 checksum published by PubChem are
+        skipped. So rerunning this both resumes a failed download and picks up
+        PubChem's latest dump.
+        """
+        get_directory(cls.raw_directory)
+
+        for filename in cls.extras_files:
+            url = cls.EXTRAS_URL + filename
+            local_path = cls.raw_directory / filename
+
+            # checksum files are formatted as "<md5>  <filename>"
+            response = requests.get(url + ".md5")
+            response.raise_for_status()
+            expected_md5 = response.text.split()[0]
+
+            if local_path.exists():
+                with local_path.open("rb") as file:
+                    if hashlib.file_digest(file, "md5").hexdigest() == expected_md5:
+                        logger.info(f"Skipping {filename} (already up to date)")
+                        continue
+
+            logger.info(f"Downloading {filename}...")
+            download_file(url, local_path)
+
+            with local_path.open("rb") as file:
+                if hashlib.file_digest(file, "md5").hexdigest() != expected_md5:
+                    raise ValueError(
+                        f"The download of {filename} failed its checksum. "
+                        "Rerun this method to download it again."
+                    )
+
+        logger.info("PubChem data ready.")
+
+    # -------------------------------------------------------------------------
+
+    @classmethod
+    def get_compounds(cls, cids: list[int]) -> list[dict]:
+        """
+        Gives data for each CID from the PUG-REST API, using the same columns
+        as `PubChemCompoundDatastore`. CIDs that are not found are left out.
+
+        The API does not give PubChem's curated CAS numbers, external IDs, or
+        parent CIDs. Instead, `cas_numbers` lists the synonyms that are valid
+        CAS numbers, which is less reliable than the curated list (PubChem
+        often has several CAS numbers in its synonyms, and some are wrong).
+        `external_ids` and `parent_cid` are None.
+        """
         from simmate.apps.cas_registry.utils import validate_cas_number
 
-        # grab synonyms for this CID
-        syn_api_url = cls.PUBCHEM_URL_BASE + f"/pug/compound/cid/{cid}/synonyms/JSON"
-        syn_response = requests.get(syn_api_url)
-        syn_data = syn_response.json()
+        compounds = []
+        for batch in chunk_list(cids, 1_000):
+            data = {"cid": ",".join(str(cid) for cid in batch)}
+            properties = cls._post(
+                "compound/cid/property/SMILES,InChIKey,Title,IUPACName/JSON",
+                data,
+            )
+            if not properties:
+                continue
+            synonyms = cls._post("compound/cid/synonyms/JSON", data)
+            synonyms_by_cid = (
+                {
+                    entry["CID"]: entry.get("Synonym", [])
+                    for entry in synonyms["InformationList"]["Information"]
+                }
+                if synonyms
+                else {}
+            )
 
-        # go through synonyms and grab valid CAS numbers
-        synoyms = syn_data["InformationList"]["Information"][0]["Synonym"]
-        cas_numbers = [c for c in synoyms if validate_cas_number(c)]
+            for entry in properties["PropertyTable"]["Properties"]:
+                names = synonyms_by_cid.get(entry["CID"], [])
+                compounds.append(
+                    dict(
+                        id=entry["CID"],
+                        smiles=entry.get("SMILES"),
+                        inchi_key=entry.get("InChIKey"),
+                        title=entry.get("Title"),
+                        iupac_name=entry.get("IUPACName"),
+                        parent_cid=None,
+                        synonyms=names,
+                        cas_numbers=[n for n in names if validate_cas_number(n)],
+                        external_ids=None,
+                    )
+                )
+        return compounds
 
-        # revert to searching via cas which is more robust
-        for cas_number in cas_numbers:
-            with suppress(Exception):
-                # !!! we just use the first cas number that works
-                assert cls.get_data_from_cas_number(cas_number)
-                return cas_number
+    @classmethod
+    def get_cids_from_name(cls, name: str) -> list[int]:
+        """
+        Gives the CIDs that match a name (e.g. "aspirin") or a CAS number,
+        using the PUG-REST API. These are in PubChem's order of relevance.
+        """
+        response = cls._post("compound/name/cids/JSON", {"name": name})
+        return response["IdentifierList"]["CID"] if response else []
+
+    @classmethod
+    def get_cids_from_inchi_key(cls, inchi_key: str) -> list[int]:
+        """
+        Gives the CIDs that match an InChIKey, using the PUG-REST API.
+        """
+        response = cls._post("compound/inchikey/cids/JSON", {"inchikey": inchi_key})
+        return response["IdentifierList"]["CID"] if response else []
+
+    @classmethod
+    def _post(cls, endpoint: str, data: dict) -> dict | None:
+        """
+        Sends a POST request to the PUG-REST API and gives the JSON response,
+        or None if nothing was found (PubChem responds with a 404).
+
+        Requests are spaced out to stay under PubChem's limit of 5 per second.
+        """
+        time.sleep(0.2)
+        response = requests.post(f"{cls.PUBCHEM_URL_BASE}/pug/{endpoint}", data=data)
+        if response.status_code == 404:
+            return None
+        response.raise_for_status()
+        return response.json()
 
     # -------------------------------------------------------------------------
 
@@ -164,50 +266,3 @@ class PubChemClient:
         #     f"or gas? Make your answer a single word. \n\n {section}"
         # )
         # Then call the llm to get an answer
-
-    # -------------------------------------------------------------------------
-
-    PUBCHEM_FTP_URL = "https://ftp.ncbi.nlm.nih.gov/pubchem/Compound/CURRENT-Full/SDF/"
-
-    @classmethod
-    def get_compound_file_list(cls) -> list[str]:
-        """Parses the HTML directory listing to find all .gz files."""
-        response = requests.get(cls.PUBCHEM_FTP_URL)
-        response.raise_for_status()
-        soup = BeautifulSoup(response.text, "html.parser")
-        # Look for links ending in .sdf.gz
-        links = [
-            a["href"]
-            for a in soup.find_all("a", href=True)
-            if a["href"].endswith(".sdf.gz")
-        ]
-        return links
-
-    @classmethod
-    def download_all_compounds(cls):
-
-        logger.info("Starting download of PubChem data...")
-
-        target_dir = get_directory(settings.config_directory / "pubchem")
-
-        # 1. Get the list of all available files
-        all_files = cls.get_compound_file_list()
-        logger.info(f"Found {len(all_files)} files to download.")
-
-        # 2. Iterate and download
-        for filename in all_files:
-            full_url = f"{cls.PUBCHEM_FTP_URL}{filename}"
-            local_path = target_dir / filename
-
-            # Check if file already exists to avoid redundant downloads
-            if local_path.exists():
-                logger.info(f"Skipping {filename} (already exists)")
-                continue
-
-            logger.info(f"Downloading {filename}...")
-            try:
-                download_file(full_url, local_path)
-            except Exception as e:
-                logger.warning(f"Error downloading {filename}: {e}")
-
-        logger.info("Done!")

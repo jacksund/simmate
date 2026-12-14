@@ -150,6 +150,10 @@ class ProjectManagementConfig(AppConfig):
         import simmate.apps.project_management.signals  # noqa: F401
 
 
+class PubchemConfig(AppConfig):
+    name = "simmate.apps.pubchem"
+
+
 class QuantumEspressoConfig(AppConfig):
     name = "simmate.apps.quantum_espresso"
 

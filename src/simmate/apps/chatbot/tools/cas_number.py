@@ -5,7 +5,7 @@ from langchain.tools import tool
 
 from simmate.apps.cas_registry.client import CasRegistryClient
 from simmate.apps.cas_registry.models import CasRegistryMolecule
-from simmate.apps.pubchem.client import PubChemClient
+from simmate.apps.pubchem.models import PubChemCompound
 
 from ..llm import get_llm
 from .web_search import search_web_for_context
@@ -109,15 +109,15 @@ def lookup_cas_number(compound_name: str, clean_name: bool = False) -> dict:
             "comment": "Found this CAS number by searching the official CAS API",
         }
 
-    # 3. search pubchem api
+    # 3. search pubchem (its datastore if built, otherwise its api)
     with suppress(Exception):
-        cid_data = PubChemClient.get_data_from_name(compound_name_clean)
-        if cid_data["cas_number"]:
+        compound = PubChemCompound.search_name(compound_name_clean)
+        if compound and compound.cas_numbers:
             return {
-                "cas_number": cid_data["cas_number"],
+                "cas_number": compound.cas_numbers[0],
                 "confidence": 90,
                 "comment": (
-                    "Found using PubChem API name search. However, PubChem often "
+                    "Found using a PubChem name search. However, PubChem often "
                     "has multiple CAS numbers listed for a given compound, so this "
                     "is not guaranteed to be correct."
                 ),
