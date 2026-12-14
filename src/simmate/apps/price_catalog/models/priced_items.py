@@ -8,11 +8,13 @@ from django.utils.timezone import make_aware
 from rich.progress import track
 
 from simmate.database.core import DatabaseTable, table_column
+from simmate.utils import logger
 
 
 class PricedItem(DatabaseTable):
-    # This page is intended for evaluating long-term trends, not live trading -
-    # so prices are only updated & sync'd at the start of each month.
+    # This page is intended for evaluating long-term trends, not live trading.
+    # Prices are kept current by the app's schedules (see `schedules.py`):
+    # Yahoo Finance hourly, FRED weekly, and the cached calcs nightly.
 
     class Meta:
         db_table = "price_catalog__priced_items"
@@ -377,12 +379,16 @@ class PricedItem(DatabaseTable):
     @classmethod
     def load_source_data(cls):
         # cls._load_wikipedia_data()
-        cls._load_yfinance_data()
-        cls._load_fred_data()
+        cls.load_yfinance_data()
+        cls.load_fred_data()
         cls.update_price_points_calcs()
 
     @classmethod
-    def _load_fred_data(cls):
+    def load_fred_data(cls):
+        """
+        Pulls the full history of every series in `FredClient.ticker_map` and
+        upserts it, so revised values overwrite the old ones.
+        """
 
         from ..clients.fred import FredClient
         from .price_points import PricePoint
@@ -424,6 +430,7 @@ class PricedItem(DatabaseTable):
                 name=name,
                 defaults=dict(
                     category=category if category_found else None,
+                    price=data.price.iloc[-1],
                 ),
             )
 
@@ -439,19 +446,28 @@ class PricedItem(DatabaseTable):
                 for i, row in data.iterrows()
             ]
 
-            # TODO: ensure I don't create duplicate entries on update
             PricePoint.objects.bulk_create(
                 price_objs,
                 batch_size=1_000,
-                ignore_conflicts=True,
+                update_conflicts=True,
+                unique_fields=["priced_item", "ticker", "date"],
+                update_fields=["price"],
             )
 
     @classmethod
-    def _load_yfinance_data(cls):
+    def load_yfinance_data(cls, period: str = "max"):
+        """
+        Pulls daily prices for every ticker in `YahooFinanceClient.ticker_map`
+        and upserts them, so today's in-progress bar is updated on each pull.
+
+        Args:
+            period: How far back to pull (e.g. "1mo" for the hourly schedule,
+                or "max" for a full backfill).
+        """
         from ..clients.yfinance import YahooFinanceClient
         from .price_points import PricePoint
 
-        all_data = YahooFinanceClient.get_all_data()
+        all_data = YahooFinanceClient.get_all_data(period=period)
 
         category_lookup = {
             "Chemical Index": [],
@@ -491,6 +507,11 @@ class PricedItem(DatabaseTable):
         }
 
         for name, data in track(all_data.items()):
+            # yfinance logs failures (e.g. rate limits) and returns an empty frame
+            if data.empty:
+                logger.warning(f"No Yahoo Finance data returned for '{name}'")
+                continue
+
             category_found = False
             for category, cat_names in category_lookup.items():
                 if name in cat_names:
@@ -501,6 +522,7 @@ class PricedItem(DatabaseTable):
                 name=name,
                 defaults=dict(
                     category=category if category_found else None,
+                    price=data.Close.iloc[-1],
                 ),
             )
 
@@ -519,7 +541,9 @@ class PricedItem(DatabaseTable):
             PricePoint.objects.bulk_create(
                 price_objs,
                 batch_size=1_000,
-                ignore_conflicts=True,
+                update_conflicts=True,
+                unique_fields=["priced_item", "ticker", "date"],
+                update_fields=["price"],
             )
 
     @classmethod
