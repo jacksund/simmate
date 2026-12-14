@@ -46,29 +46,33 @@ class YahooFinanceClient:
     }
 
     @classmethod
-    def get_all_data(cls):
+    def get_all_data(cls, period: str = "max"):
         """
         Uses the list of tickers in `ticker_map` to grab all datasets
+
+        Args:
+            period: How far back to pull daily prices (e.g. "1mo" or "max").
+                Any period accepted by `yfinance.Ticker.history` works.
         """
         final_data = {}
         for name in track(cls.ticker_map):
-            final_data[name] = cls.get_data(name)
+            final_data[name] = cls.get_data(name, period=period)
         return final_data
 
     @classmethod
-    def get_data(cls, name: str):
+    def get_data(cls, name: str, period: str = "max"):
         """
         Grabs data using the common name. See the `ticker_map` for values
         """
         ticker_str = cls.ticker_map[name]
-        return cls.get_ticker_data(ticker_str)
+        return cls.get_ticker_data(ticker_str, period=period)
 
     @staticmethod
-    def get_ticker_data(ticker: str, peroid: str = "max"):
+    def get_ticker_data(ticker: str, period: str = "max"):
         """
         Uses the Yahoo ticker value to grab data. Can be any ticker in the live site
         such as `SPY` or `GOOGL`
         """
-        data = yfinance.Ticker(ticker).history(period=peroid)
+        data = yfinance.Ticker(ticker).history(period=period)
         data.reset_index(inplace=True)  # bc we want Date as a col, not the index
         return data
