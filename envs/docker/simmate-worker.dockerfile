@@ -83,9 +83,10 @@ RUN curl -Ls https://astral.sh/uv/install.sh | sh
 # Simmate
 # =============================================================================
 
-# Copy source and install Python dependencies
+# Copy source and install Python dependencies. Extras are only added for apps
+# whose scheduled tasks run on workers (e.g. price_catalog pulls Yahoo prices)
 COPY . simmate
-RUN uv sync
+RUN uv sync --extra price_catalog
 
 # Download and setup SSSP pseudopotentials
 RUN simmate-qe setup sssp
