@@ -171,6 +171,7 @@ class SimmateSettings:
                 "simmate.apps.configs.PdbConfig",
                 "simmate.apps.configs.PpdbConfig",
                 "simmate.apps.configs.PriceCatalogConfig",
+                "simmate.apps.configs.PubchemConfig",
                 "simmate.apps.configs.QuantumEspressoConfig",
                 "simmate.apps.configs.VaspConfig",
             ],
@@ -255,6 +256,7 @@ class SimmateSettings:
                         "simmate.apps.enamine.components.EnamineRealMoleculeComponent",
                         "simmate.apps.pdb.components.PdbLigandComponent",
                         "simmate.apps.ppdb.components.PpdbMoleculeComponent",
+                        "simmate.apps.pubchem.components.PubChemCompoundComponent",
                     ],
                     "Workflow Results": [
                         "simmate.website.workflow_explorer.components.StagedRelaxStaticComponent",

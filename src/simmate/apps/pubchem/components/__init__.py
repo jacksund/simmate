@@ -1,0 +1,1 @@
+from .compound import PubChemCompoundComponent

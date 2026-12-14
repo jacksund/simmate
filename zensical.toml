@@ -285,6 +285,7 @@ nav = [
         { "PPDB" = "apps/ppdb.md" },
         { "Price Catalog" = "apps/price_catalog.md" },
         { "Project Management" = "apps/project_management.md" },
+        { "PubChem" = "apps/pubchem.md" },
         { "Quantum Espresso" = "apps/quantum_espresso.md" },
         { "RDKit" = "apps/rdkit.md" },
         { "Schrodinger" = "apps/schrodinger.md" },
