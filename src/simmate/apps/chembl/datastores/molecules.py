@@ -6,17 +6,14 @@ class ChemblMoleculeStore(MoleculeDatastore):
     A MoleculeStore for the ChEMBL database, providing optimized search
     and retrieval of bioactive molecules.
 
-    Steps to build:
-        ``` python
-        from simmate.apps.chembl.datastores import ChemblMoleculeStore
-        # -----------------------------------
-        ChemblMoleculeStore.convert_source_to_parquet()
-        ChemblMoleculeStore.promote_staging()
-        ```
+    To build this, load ChEMBL into the database and then use
+    `simmate datastores build chembl.molecules`.
     """
 
     app_name = "chembl"
     datastore_name = "molecules"
+
+    build_steps = {"convert_source_to_parquet": {}}
 
     @classmethod
     def convert_source_to_parquet(cls):
@@ -49,4 +46,4 @@ class ChemblMoleculeStore(MoleculeDatastore):
         )
 
         output_path = cls.staging_directory / "source.parquet"
-        df.write_parquet(output_path)
+        cls._write_chunk(df, output_path)

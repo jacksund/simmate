@@ -34,31 +34,9 @@ class SubstanceDatastore(MoleculeDatastore):
     Substances without a molecule (e.g. pure materials) have `smiles=None`, so
     do NOT run `remove_invalid_smiles`, which would drop them.
 
-    Steps for a one-time setup from an existing Postgres table (afterwards,
-    just run `sd.compact()` periodically):
-        ``` python
-        from simmate.apps.inventory_management.datastores import SubstanceDatastore as sd
-        # -----------------------------------
-        sd.convert_source_to_parquet()
-        sd.promote_staging()
-        # -----------------------------------
-        sd.add_chunk_key_column()
-        sd.promote_staging()
-        # -----------------------------------
-        sd.repartition("chunk_key")
-        sd.promote_staging()
-        # -----------------------------------
-        sd.add_datastore_id_column()
-        sd.promote_staging()
-        # -----------------------------------
-        sd.add_property_columns()
-        sd.promote_staging()
-        # -----------------------------------
-        sd.add_fingerprints()
-        sd.promote_staging()
-        # -----------------------------------
-        sd.build_fingerprint_index(fp_type="ecfp4")
-        ```
+    For a one-time setup from an existing Postgres table, use
+    `simmate datastores build inventory_management.substances`. Afterwards, just
+    run `SubstanceDatastore.compact()` periodically.
     """
 
     app_name = "inventory_management"
@@ -66,6 +44,16 @@ class SubstanceDatastore(MoleculeDatastore):
 
     num_chunks = 1_000
     # NOTE: changing this requires a full rebuild/repartition of the datastore
+
+    build_steps = {
+        "convert_source_to_parquet": {},
+        "add_chunk_key_column": {},
+        "repartition_batched": {"partition_columns": "chunk_key"},
+        "add_datastore_id_column": {},
+        "add_property_columns": {},
+        "add_fingerprints": {},
+        "build_fingerprint_index": {"fp_type": "ecfp4"},
+    }
 
     source_columns: list[str] = [
         # Substance
@@ -105,8 +93,8 @@ class SubstanceDatastore(MoleculeDatastore):
     catalogs are consistent.
 
     NOTE: rows are written with only the columns that are already in the live
-    datastore, so adding a column here requires a rebuild (see the class
-    docstring).
+    datastore, so a column added here is ignored until it is also added to the
+    live files.
     """
 
     column_renames: dict[str, str] = {
@@ -128,7 +116,19 @@ class SubstanceDatastore(MoleculeDatastore):
         """
         Converts the Substance table (with its molecule/structure flattened)
         into a single parquet file in the staging directory.
+
+        This is only for the one-time setup, so it fails if there is already a
+        live datastore.
         """
+
+        # Postgres only has some of the substances, because `compact` and
+        # `get_or_create_ids` can leave others in just the datastore
+        if cls.chunk_files:
+            raise RuntimeError(
+                "The substance datastore is already set up, and rebuilding it "
+                "from Postgres would lose the substances that are only in the "
+                "datastore. Use `SubstanceDatastore.compact()` to update it."
+            )
 
         from simmate.database import connect  # ruff: isort: skip
 
@@ -141,7 +141,7 @@ class SubstanceDatastore(MoleculeDatastore):
         df = df.rename(cls.column_renames)
 
         output_path = cls.staging_directory / "source.parquet"
-        df.write_parquet(output_path, compression=cls.compression_mode)
+        cls._write_chunk(df, output_path)
         logger.info(f"Converted Substance table | Rows: {len(df):,}")
 
     # -------------------------------------------------------------------------

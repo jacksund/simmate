@@ -1295,19 +1295,26 @@ class Molecule:
         """
         The total number of stereocenters in the molecule
         """
-        return len(self.get_stereocenters())
+        # Labels aren't needed for a count, and RDKit fails to label some large
+        # cages (e.g. fullerenes) with "Digraph generation failed"
+        return len(self.get_stereocenters(include_labels=False))
 
-    def get_stereocenters(self) -> list[tuple[int, str]]:
+    def get_stereocenters(self, include_labels: bool = True) -> list[tuple[int, str]]:
         """
         Gives the atom number and type for each stereocenter in the molecule
 
         ex: will give something like `[(3, 'S'), (5, 'R')]`
+
+        Args:
+            include_labels: Whether to work out the R/S labels. If False, the
+                type is RDKit's descriptor instead (e.g. `Tet_CCW`).
         """
         # see https://rdkit.org/docs/Cookbook.html#identifying-stereochemistry
         return AllChem.FindMolChiralCenters(
             self.rdkit_molecule,
             force=True,
             includeUnassigned=True,
+            includeCIP=include_labels,
             useLegacyImplementation=False,
         )
 

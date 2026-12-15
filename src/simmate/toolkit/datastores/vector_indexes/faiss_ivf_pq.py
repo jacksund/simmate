@@ -183,7 +183,7 @@ class FaissIvfPqIndex(VectorIndex):
             samples.append(df.sample(n=min(rows_per_file, len(df))))
         training_df = polars.concat(samples)
 
-        training_df.write_parquet(training_file)
+        self.datastore._write_chunk(training_df, training_file)
         logger.info(f"Saved {len(training_df):,} training vectors → {training_file}")
         return self._unpacked_vectors(training_df)
 

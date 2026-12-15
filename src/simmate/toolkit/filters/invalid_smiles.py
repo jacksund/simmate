@@ -20,18 +20,20 @@ class RemoveInvalidSmiles(Filter):
         cls,
         molecules: list[str],
         progress_bar: bool = False,
+        keep_molecules: bool = True,
         **kwargs,
     ) -> list:
         """
         Parses a list of SMILES strings in serial.
-        Returns a list where valid molecules yield a `Molecule` object,
-        and invalid molecules yield `False`.
+        Returns a list where valid molecules yield a `Molecule` object
+        (or `True` if `keep_molecules` is False), and invalid molecules
+        yield `False`.
         """
         features_list = []
         for smiles in track(molecules, disable=not progress_bar):
             try:
                 mol = Molecule.from_smiles(smiles)
-                features_list.append(mol)
+                features_list.append(mol if keep_molecules else True)
             except Exception:
                 features_list.append(False)
         return features_list
@@ -47,10 +49,12 @@ class RemoveInvalidSmiles(Filter):
         """
         Filters a list of SMILES strings in a serial or parallel manner.
         """
-        if not parallel:
-            results = cls._check_serial(molecules, **kwargs)
-        else:
-            results = cls._check_parallel(molecules, **kwargs)
+        # Molecule objects use ~25 KB of RAM each, so they are only kept (and
+        # sent back from parallel workers) when the return mode needs them.
+        # Otherwise, a million SMILES would need ~25 GB.
+        keep_molecules = return_mode in ("molecules", "molecules_and_booleans")
+        check = cls._check_parallel if parallel else cls._check_serial
+        results = check(molecules, keep_molecules=keep_molecules, **kwargs)
 
         if return_mode == "count":
             return sum([bool(x) for x in results])
