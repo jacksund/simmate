@@ -1,10 +1,11 @@
-import json
 import shutil
 from collections import defaultdict
+from datetime import datetime
 from pathlib import Path
 
 import polars
 import pyarrow.parquet
+import yaml
 from django.utils.functional import classproperty
 from rich.filesize import decimal as format_size
 
@@ -170,21 +171,24 @@ class Datastore:
     # BUILDING
 
     # Each step in `build_steps` reads from live and writes to staging, which
-    # is then promoted to live. To keep track of progress, `run_step` adds a
-    # label file to staging with the name of the step. The label moves with the
-    # directory when it is promoted, so live always says which step made it.
+    # is then promoted to live. To keep track of progress, each directory has a
+    # history file that lists the steps that made it (like the migrations table
+    # of a database). Staging starts with the history of live and adds its own
+    # step. The file moves with the directory when it is promoted.
 
     @classmethod
     def build(cls, start_at: str = None, restart: bool = False):
         """
-        Runs all `build_steps` and promotes staging after each one.
+        Runs all `build_steps` that are missing from the history, and promotes
+        staging after each one.
 
         If an earlier build was interrupted, this continues from where it
         stopped.
 
         Args:
-            start_at: The step to start from. This is only needed when progress
-                is unknown, such as when steps were run without `run_step`.
+            start_at: The step to start from, which runs it and all steps after
+                it. Use this to redo steps, or when progress is unknown because
+                steps were run without `run_step`.
             restart: Whether to start over from the first step, such as when
                 there is new source data. This deletes anything in staging, and
                 live is replaced as each step finishes.
@@ -197,39 +201,42 @@ class Datastore:
         if start_at and start_at not in steps:
             raise ValueError(f"Unknown step: {start_at}. Use one of {steps}.")
 
-        staging_step = cls.get_step_label("staging").get("step")
-        live_step = cls.get_step_label("live").get("step")
-
         if start_at:
-            first = steps.index(start_at)
-            # this tells us which step made live, so it's no longer unknown
-            if first > 0 and live_step not in steps and cls.has_files("live"):
-                cls._set_step_label("live", steps[first - 1], is_finished=True)
+            steps_to_run = steps[steps.index(start_at) :]
         elif restart:
             cls.clean(staging=True)
-            first = 0
-        elif staging_step in steps:
-            # either interrupted or not promoted yet, and `run_step` handles both
-            first = steps.index(staging_step)
-        elif live_step in steps:
-            first = steps.index(live_step) + 1
-        elif not cls.has_files("live") and not cls.has_files("staging"):
-            first = 0
+            steps_to_run = steps
         else:
-            raise RuntimeError(
-                f"{cls.name_full} has files, but it is unknown which step made "
-                "them. Set `start_at` to the next step to run, or use `restart` "
-                f"to start over. The steps are {steps}."
-            )
+            # the last step may have finished without being promoted
+            history = cls.get_history("staging")
+            if history and history[-1]["finished_at"]:
+                cls.promote_staging()
 
-        if first == len(steps):
+            # if a step was interrupted, staging has the latest history
+            history = cls.get_history("staging") or cls.get_history("live")
+            if not history and (cls.has_files("live") or cls.has_files("staging")):
+                raise RuntimeError(
+                    f"{cls.name_full} has files, but it is unknown which steps made "
+                    "them. Set `start_at` to the next step to run, or use `restart` "
+                    f"to start over. The steps are {steps}."
+                )
+
+            # the interrupted step goes first, as its files are still in staging
+            past_steps = [entry["step"] for entry in history]
+            steps_to_run = [
+                entry["step"]
+                for entry in history
+                if not entry["finished_at"] and entry["step"] in steps
+            ] + [step for step in steps if step not in past_steps]
+
+        if not steps_to_run:
             logger.info(
                 f"{cls.name_full} is already built. Use `restart` to build it again."
             )
             return
 
-        for number, step in enumerate(steps[first:], start=first + 1):
-            logger.info(f"Step {number} of {len(steps)}: {step}")
+        for number, step in enumerate(steps_to_run, start=1):
+            logger.info(f"Step {number} of {len(steps_to_run)}: {step}")
             cls.run_step(step)
             # some steps have nothing to promote (e.g. downloads and indexes)
             if cls.has_files("staging"):
@@ -243,61 +250,104 @@ class Datastore:
         Runs one of the `build_steps`, leaving its results in staging. Call
         `promote_staging` afterwards to use them.
 
-        If this step was interrupted earlier, then it continues from there.
+        If this step was interrupted earlier, then it continues from there. If
+        it already finished earlier, then it and all steps after it are removed
+        from the history, so that `build` redoes the later steps as well.
         """
         if step not in cls.build_steps:
             raise ValueError(
                 f"Unknown step: {step}. Use one of {list(cls.build_steps)}."
             )
 
-        # Steps skip any files that are already in staging, so files from
-        # another step would make this one skip work without any error
-        label = cls.get_step_label("staging")
-        if label.get("step") != step and cls.has_files("staging"):
-            raise RuntimeError(
-                f"Can't run {step}, because staging has files from "
-                f"{label.get('step', 'an unknown step')}. Promote or clean "
-                "staging first."
+        history = cls.get_history("staging")
+        if not history or history[-1]["step"] != step:
+            # Steps skip any files that are already in staging, so files from
+            # another step would make this one skip work without any error
+            if cls.has_files("staging"):
+                staging_step = history[-1]["step"] if history else "an unknown step"
+                raise RuntimeError(
+                    f"Can't run {step}, because staging has files from "
+                    f"{staging_step}. Promote or clean staging first."
+                )
+
+            steps = list(cls.build_steps)
+            earlier_steps = steps[: steps.index(step)]
+            history = cls.get_history("live")
+            if not history and cls.has_files("live"):
+                # Live was made without `run_step`. This step uses those files, so
+                # the steps before it must be done, but nothing else is known.
+                history = [
+                    dict(
+                        step=earlier_step,
+                        kwargs=cls.build_steps[earlier_step],
+                        started_at="unknown",
+                        finished_at="unknown",
+                    )
+                    for earlier_step in earlier_steps
+                ]
+
+            # when running a step again, the steps after it need to be redone. A new
+            # step can be anywhere in `build_steps`, so it keeps the later ones.
+            if step in [entry["step"] for entry in history]:
+                history = [e for e in history if e["step"] in earlier_steps]
+            history.append(
+                dict(
+                    step=step,
+                    kwargs=cls.build_steps[step],
+                    started_at=datetime.now().astimezone().replace(microsecond=0),
+                    finished_at=None,
+                )
             )
-        if label.get("step") == step and label["is_finished"]:
+            cls._write_history("staging", history)
+        elif history[-1]["finished_at"]:
             logger.info(f"{step} already finished and is waiting to be promoted.")
             return
 
-        cls._set_step_label("staging", step, is_finished=False)
         getattr(cls, step)(**cls.build_steps[step])
 
+        history[-1]["finished_at"] = datetime.now().astimezone().replace(microsecond=0)
         if cls.has_files("staging"):
-            cls._set_step_label("staging", step, is_finished=True)
+            cls._write_history("staging", history)
             return
 
         # The step didn't write any files (e.g. downloads and indexes), so there
-        # is nothing to promote. Live only moves forward if this was its next
-        # step. For example, downloading new data doesn't change what live has.
-        (cls.staging_directory / cls.step_label_name).unlink()
-        steps = list(cls.build_steps)
-        live_step = cls.get_step_label("live").get("step")
-        if live_step in steps and steps.index(live_step) + 1 == steps.index(step):
-            cls._set_step_label("live", step, is_finished=True)
+        # is nothing to promote. The files in live are still the same, so this
+        # only updates the step in its history and keeps the steps after it.
+        (cls.staging_directory / cls.history_name).unlink()
+        live_history = cls.get_history("live") or history[:-1]
+        if not live_history and cls.has_files("live"):
+            return  # it is still unknown which steps made live
+        past_steps = [entry["step"] for entry in live_history]
+        if step in past_steps:
+            live_history[past_steps.index(step)] = history[-1]
+        else:
+            live_history.append(history[-1])
+        cls._write_history("live", live_history)
 
-    step_label_name: str = "build_step.json"
+    history_name: str = "history.yaml"
     """
-    The name of the label file that says which step made a directory.
+    The name of the file that lists the steps that made a directory.
     """
 
     @classmethod
-    def get_step_label(cls, source: str = "live") -> dict:
+    def get_history(cls, source: str = "live") -> list[dict]:
         """
-        The `step` that made the live, staging, or old directory, and whether
-        it `is_finished`. This is empty if the step is unknown.
+        The steps that made the live, staging, or old directory, in the order
+        that they were run. This is empty if the steps are unknown.
+
+        Each has a `step`, `kwargs`, `started_at`, and `finished_at`. The last
+        one has no `finished_at` if it is still running or was interrupted.
         """
-        label_file = cls.base_directory / source / cls.step_label_name
-        return json.loads(label_file.read_text()) if label_file.exists() else {}
+        history_file = cls.base_directory / source / cls.history_name
+        if not history_file.exists():
+            return []
+        return yaml.safe_load(history_file.read_text()) or []
 
     @classmethod
-    def _set_step_label(cls, source: str, step: str, is_finished: bool):
-        label_file = cls.base_directory / source / cls.step_label_name
-        label_file.parent.mkdir(parents=True, exist_ok=True)
-        label_file.write_text(json.dumps(dict(step=step, is_finished=is_finished)))
+    def _write_history(cls, source: str, history: list[dict]):
+        history_file = cls.base_directory / source / cls.history_name
+        history_file.parent.mkdir(parents=True, exist_ok=True)
+        history_file.write_text(yaml.safe_dump(history, sort_keys=False))
 
     # -------------------------------------------------------------------------
 
@@ -311,11 +361,11 @@ class Datastore:
             logger.warning("Staging directory is empty. Nothing to promote.")
             return
 
-        label = cls.get_step_label("staging")
-        if label and not label["is_finished"]:
+        history = cls.get_history("staging")
+        if history and not history[-1]["finished_at"]:
             raise RuntimeError(
-                f"Can't promote staging, because {label['step']} was interrupted. "
-                "Run that step again to finish it."
+                f"Can't promote staging, because {history[-1]['step']} was "
+                "interrupted. Run that step again to finish it."
             )
 
         # 1. Remove old_directory if it exists
@@ -366,23 +416,22 @@ class Datastore:
     @classmethod
     def get_stats(cls, source: str = "live") -> dict:
         """
-        Gives the build step, files, rows, size, and columns of the live,
+        Gives the last build step, files, rows, size, and columns of the live,
         staging, or old directory. Only the footer of each file is read.
         """
         files = cls.get_files(source)
-        label = cls.get_step_label(source)
-        if not label:
-            progress = "unknown step" if files else "empty"
-        elif label["step"] not in cls.build_steps:
-            progress = label["step"]
+        history = cls.get_history(source)
+        if not history:
+            progress = "unknown steps" if files else "empty"
         else:
-            steps = list(cls.build_steps)
-            progress = f"{steps.index(label['step']) + 1} of {len(steps)}"
-        if label and not label["is_finished"]:
-            progress += " (unfinished)"
+            past_steps = [entry["step"] for entry in history]
+            num_done = sum(step in past_steps for step in cls.build_steps)
+            progress = f"{num_done} of {len(cls.build_steps)}"
+            if not history[-1]["finished_at"]:
+                progress += " (unfinished)"
 
         return dict(
-            step=label.get("step"),
+            step=history[-1]["step"] if history else None,
             progress=progress,
             num_files=len(files),
             num_rows=sum(pyarrow.parquet.read_metadata(f).num_rows for f in files),
@@ -415,9 +464,16 @@ class Datastore:
             size = format_size(sum(f.stat().st_size for f in index_files))
             print(f"INDEXES: {len(index_files):,} files ({size})")
 
-        print("\nBUILD STEPS:" if cls.build_steps else "\nBUILD STEPS: none")
+        print("\nBUILD STEPS (live):" if cls.build_steps else "\nBUILD STEPS: none")
+        finished_at = {
+            entry["step"]: str(entry["finished_at"])[:16]  # up to the minute
+            for entry in cls.get_history("live")
+        }
         for number, step in enumerate(cls.build_steps, start=1):
-            print(f"    ({number:02d}) {step}")
+            mark = "X" if step in finished_at else " "
+            print(
+                f"    [{mark}] ({number:02d}) {step:<30} {finished_at.get(step, '')}".rstrip()
+            )
 
     # -------------------------------------------------------------------------
 

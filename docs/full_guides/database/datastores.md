@@ -19,13 +19,15 @@ Each datastore has a name with the format `<app>.<datastore>`, such as `pubchem.
 | Command                                   | Use                                                         |
 | ----------------------------------------- | ----------------------------------------------------------- |
 | `simmate datastores list`                 | Shows all datastores and their build progress               |
-| `simmate datastores stats <name>`         | Shows the rows, size, and columns of each copy              |
-| `simmate datastores build <name>`         | Runs all build steps                                        |
+| `simmate datastores stats <name>`         | Shows the size and columns of each copy, and finished steps |
+| `simmate datastores build <name>`         | Runs all build steps that haven't been run yet              |
 | `simmate datastores run-step <name> <step>` | Runs one build step and leaves the output in staging |
 | `simmate datastores preview <name>`       | Shows a few rows (add `--source staging` to check a step)   |
 | `simmate datastores promote <name>`       | Makes the staging copy live                                 |
 | `simmate datastores rollback <name>`      | Swaps the live and old copies                               |
 | `simmate datastores clean <name>`         | Deletes the `--staging` and/or `--old` copies               |
+
+If you leave out `<name>` (or `<step>`), you will be prompted to select one from a list.
 
 --------------------------------------------------------------------------------
 
@@ -47,8 +49,32 @@ simmate datastores preview pubchem.compounds --source staging
 simmate datastores promote pubchem.compounds
 ```
 
+--------------------------------------------------------------------------------
+
+## Build history
+
+Each copy has a `history.yaml` file that lists the steps that made it:
+
+``` yaml
+- step: repartition_batched
+  kwargs:
+    partition_columns: chunk_key
+  started_at: 2026-12-15 14:12:21-06:00
+  finished_at: 2026-12-15 14:15:55-06:00
+- step: add_property_columns
+  kwargs: {}
+  started_at: 2026-12-15 14:17:42-06:00
+  finished_at: null  # still running or interrupted
+```
+
+This works like database migrations, where `build` runs the steps that are missing from the history:
+
+- **If you add a step to a datastore**, `build` runs just that step, even if it isn't the last one. If later steps depend on it, use `--start-at` with the new step to redo those too.
+- **If you run a finished step again**, it and all steps after it are removed from the history, so `build` redoes the later steps. Steps that don't change the parquet files (e.g. downloads) only have their dates updated.
+- **If you change the inputs of a finished step**, `build` does not run it again. Use `run-step` or `--start-at` to redo it.
+
 !!! note
-    Progress is only tracked for steps that are run with `build` or `run-step`. If you ran some steps in Python, use `--start-at` to say which step is next:
+    Only steps that are run with `build` or `run-step` are added to the history. If you ran some steps in Python, use `--start-at` to say which step is next. The steps before it are then listed with `unknown` dates.
     ``` bash
     simmate datastores build pubchem.compounds --start-at add_property_columns
     ```
