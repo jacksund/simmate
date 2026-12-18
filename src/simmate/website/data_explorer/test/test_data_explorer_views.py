@@ -49,3 +49,19 @@ def test_table_views(client, table_name):
     response = client.get(url)
     assert response.status_code == 404
     # assertTemplateUsed(response, "data_explorer/entry.html")
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "view_name, kwargs",
+    [
+        ("data_explorer:table", {}),
+        ("data_explorer:table-about", {}),
+        ("data_explorer:table-entry-new", {}),
+        ("data_explorer:table-entry", {"table_entry_id": 1}),
+    ],
+)
+def test_unknown_table_views(client, view_name, kwargs):
+    url = reverse(view_name, kwargs={"table_name": "NotATable", **kwargs})
+    response = client.get(url)
+    assert response.status_code == 404
