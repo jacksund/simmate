@@ -109,8 +109,8 @@ class PubChemCompound(ThirdPartyData, Molecule):
     def load_source_data(cls):
         raise NotImplementedError(
             "PubChem is too large to load into the database. Build the "
-            "`PubChemCompoundDatastore` instead (see its docstring), and "
-            "compounds will be loaded into this table as they are looked up."
+            "datastore instead (`simmate datastores build pubchem.compounds`), "
+            "and compounds will be loaded into this table as they are looked up."
         )
 
     @classmethod

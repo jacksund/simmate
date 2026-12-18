@@ -207,7 +207,8 @@ class VectorIndex:
     def build(self, parallel_job: bool = False) -> None:
         """
         Builds every shard that isn't on disk yet, so interrupted builds can
-        simply be re-run to pick up where they left off.
+        simply be re-run to pick up where they left off. Shards that are older
+        than the chunks they cover are rebuilt.
         """
         batches = self._pending_batches()
         if not batches:
@@ -228,9 +229,33 @@ class VectorIndex:
         logger.info(f"{self.index_suffix} index build {status}!")
 
     def _pending_batches(self) -> list[list[int]]:
-        """Determines which batches of chunk_keys still need a shard built."""
+        """
+        Determines which batches of chunk_keys still need a shard built. Shards
+        that are older than any of their chunks are outdated (e.g. the datastore
+        was rebuilt or had rows added), so these are deleted.
+        """
         chunk_keys = list(range(self.datastore.num_chunks))
         batches = [list(b) for b in chunk_list(chunk_keys, self.batch_size)]
+
+        # When each chunk was last written. Files that aren't partitioned by
+        # chunk_key can have rows from any chunk, so they count for all of them.
+        modified_at = {}
+        for file in self.datastore.chunk_files:
+            name = file.parent.name
+            key = name if name.startswith("chunk_key=") else "all"
+            modified_at[key] = max(modified_at.get(key, 0), file.stat().st_mtime)
+        for batch in batches:
+            newest = max(
+                modified_at.get(key, 0)
+                for key in ["all", *(f"chunk_key={k}" for k in batch)]
+            )
+            # this includes unfinished files, which would otherwise be resumed
+            for suffix in ["", ".zst", ".partial", ".zst.partial"]:
+                path = self._shard_path(batch, suffix)
+                if path.exists() and path.stat().st_mtime < newest:
+                    logger.info(f"Deleting outdated index file: {path.name}")
+                    path.unlink()
+
         pending = [b for b in batches if not self._shard_exists(b)]
 
         logger.info(

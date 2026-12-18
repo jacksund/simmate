@@ -22,19 +22,18 @@ class ChemspaceClient(S3Bucket):
     verify = False
     signature_version = "s3v4"
 
+    raw_directory = settings.config_directory / "chemspace" / "raw"
+    """
+    Where the source files are downloaded to.
+    """
+
     @classmethod
     def download_source_data(cls):
         """
-        Downloads ChemSpace source files from S3.
-
-        Args:
-            bucket_name: The name of the S3 bucket.
-            prefix: The prefix for the S3 bucket.
-
-        Returns:
-            The directory where the files were downloaded.
+        Downloads ChemSpace source files from S3 to `raw_directory`. The
+        buckets are set by `chemspace.s3.buckets` in the simmate settings.
         """
-        target_dir = get_directory(Path(settings.chemspace.datastore_dir) / "raw")
+        target_dir = get_directory(cls.raw_directory)
         for bkt, pfx in settings.chemspace.s3.buckets.items():
             cls.sync_directory(target_dir, s3_prefix=pfx, bucket=bkt)
 
@@ -45,12 +44,13 @@ class ChemspaceClient(S3Bucket):
 
         Args:
             source_dir: The directory where the source files are located.
+                Defaults to `raw_directory`.
 
         Yields:
             A polars DataFrame containing a chunk of molecule data.
         """
         if source_dir is None:
-            source_dir = Path(settings.chemspace.datastore_dir) / "raw"
+            source_dir = cls.raw_directory
         source_dir = Path(source_dir)
 
         all_files = (

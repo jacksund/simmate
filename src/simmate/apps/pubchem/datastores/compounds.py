@@ -23,46 +23,18 @@ class PubChemCompoundDatastore(MoleculeDatastore):
     IDs). CAS numbers are not repeated in `external_ids`.
 
     Disk space needed: ~150 GB in total. The downloaded files are ~13 GB,
-    and the datastore is ~10-15 GB before fingerprints (plus ~32 GB for ecfp4
+    and the datastore is ~10-15 GB before fingerprints (plus ~18 GB for ecfp4
     fingerprints and its index). Each step also writes a new copy to staging,
     and `promote_staging` keeps the previous copy in `old/`.
 
-    PubChem has no incremental updates here. Instead, rebuild the datastore
-    by rerunning all steps below. The download step only fetches files that
-    have changed.
-
-    Steps to build (or rebuild):
+    To build this, use `simmate datastores build pubchem.compounds`. PubChem has
+    no incremental updates here, so add `--restart` to update it. The download
+    step only fetches files that have changed. Then refresh the hot compounds in
+    Postgres:
         ``` python
-        from simmate.apps.pubchem.client import PubChemClient
-        from simmate.apps.pubchem.datastores import PubChemCompoundDatastore as pcd
-        # -----------------------------------
-        PubChemClient.download_source_data()
-        # -----------------------------------
-        pcd.convert_source_to_parquet()
-        pcd.promote_staging()
-        # -----------------------------------
-        pcd.remove_invalid_smiles()
-        pcd.promote_staging()
-        # -----------------------------------
-        pcd.add_chunk_key_column()
-        pcd.promote_staging()
-        # -----------------------------------
-        pcd.repartition("chunk_key")
-        pcd.promote_staging()
-        # -----------------------------------
-        pcd.add_datastore_id_column()
-        pcd.promote_staging()
-        # -----------------------------------
-        pcd.add_property_columns()
-        pcd.promote_staging()
-        # -----------------------------------
-        pcd.add_fingerprints(fingerprint_type="ecfp4")
-        pcd.promote_staging()
-        # -----------------------------------
-        pcd.build_fingerprint_index(fp_type="ecfp4")
-        # -----------------------------------
-        # refresh the hot compounds in Postgres
+        from simmate.database import connect
         from simmate.apps.pubchem.models import PubChemCompound
+
         PubChemCompound.load_cids(
             list(PubChemCompound.objects.values_list("id", flat=True)),
             force_update=True,
@@ -76,6 +48,18 @@ class PubChemCompoundDatastore(MoleculeDatastore):
     num_chunks = 500
     # NOTE: changing this requires a full rebuild/repartition of the datastore
 
+    build_steps = {
+        "download_source_data": {},
+        "convert_source_to_parquet": {},
+        "remove_invalid_smiles": {},
+        "add_chunk_key_column": {},
+        "repartition_batched": {"partition_columns": "chunk_key"},
+        "add_datastore_id_column": {},
+        "add_property_columns": {},
+        "add_fingerprints": {"fingerprint_type": "ecfp4_1024_faiss"},
+        "build_fingerprint_index": {"fp_type": "ecfp4_1024_faiss"},
+    }
+
     cids_per_source_file: int = 1_000_000
     """
     The range of CIDs in each parquet file that `convert_source_to_parquet`
@@ -83,19 +67,27 @@ class PubChemCompoundDatastore(MoleculeDatastore):
     """
 
     @classmethod
+    def download_source_data(cls):
+        """
+        Downloads PubChem's bulk files. Only files that changed are downloaded.
+        """
+        PubChemClient.download_source_data()
+
+    @classmethod
     def convert_source_to_parquet(cls):
         """
         Converts PubChem's bulk files into parquet files in the staging
         directory, with one file for each range of CIDs.
 
-        Run `PubChemClient.download_source_data()` first. If this is
-        interrupted, rerunning it skips the work that was already done.
+        Run `download_source_data` first. If this is interrupted, rerunning it
+        skips the work that was already done.
         """
 
         # 1. Stream each bulk file into its own parquet. Polars decompresses
         # the gzip files as a stream, so memory stays low even for the large
-        # files (e.g. 6.9 GB for InChI keys).
-        raw_parquet_directory = get_directory(cls.base_directory / "raw_parquet")
+        # files (e.g. 6.9 GB for InChI keys). These are kept in staging, so that
+        # cleaning it removes all progress.
+        raw_parquet_directory = get_directory(cls.staging_directory / "raw_parquet")
         for filename, columns in PubChemClient.extras_files.items():
             output_path = raw_parquet_directory / f"{filename.split('.')[0]}.parquet"
             if output_path.exists():
@@ -190,7 +182,7 @@ class PubChemCompoundDatastore(MoleculeDatastore):
             if len(df) == 0:
                 continue
 
-            df.write_parquet(output_path, compression=cls.compression_mode)
+            cls._write_chunk(df, output_path)
             logger.info(
                 f"Converted file {file_number + 1} of {num_files} | Rows: {len(df):,}"
             )

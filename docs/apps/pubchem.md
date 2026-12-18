@@ -64,43 +64,40 @@ PubChem is too large to load into the database, so `simmate database load pubche
 | `CID-Synonym-filtered.gz` | 1.0G  | `synonyms`                       |
 | `CID-Identifiers.tsv.gz`  | 93M   | `cas_numbers` and `external_ids` |
 
-Plan for ~150 GB of free disk space. The downloads are ~13 GB, and the datastore is ~10-15 GB before fingerprints (plus ~32 GB for ecfp4 fingerprints and its similarity index). Each step also writes a new copy of the datastore, and `promote_staging` keeps the previous copy in the `old/` folder until the next step.
+Plan for ~150 GB of free disk space. The downloads are ~13 GB, and the datastore is ~10-15 GB before fingerprints (plus ~18 GB for ecfp4 fingerprints and its similarity index). Each step also writes a new copy of the datastore, and the previous copy is kept until the next step finishes.
 
-Run each step below in order. Every step can be rerun if it is interrupted.
+To download the files and run every step:
 
-``` python
-from simmate.apps.pubchem.client import PubChemClient
-from simmate.apps.pubchem.datastores import PubChemCompoundDatastore as pcd
-
-PubChemClient.download_source_data()
-
-pcd.convert_source_to_parquet()
-pcd.promote_staging()
-
-pcd.remove_invalid_smiles()
-pcd.promote_staging()
-
-pcd.add_chunk_key_column()
-pcd.promote_staging()
-
-pcd.repartition("chunk_key")
-pcd.promote_staging()
-
-pcd.add_datastore_id_column()
-pcd.promote_staging()
-
-pcd.add_property_columns()
-pcd.promote_staging()
-
-pcd.add_fingerprints(fingerprint_type="ecfp4")
-pcd.promote_staging()
-
-pcd.build_fingerprint_index(fp_type="ecfp4")
+``` bash
+simmate datastores build pubchem.compounds
 ```
+
+If this is interrupted, run the same command again to continue from where it stopped. You can check on it at any time with:
+
+``` bash
+simmate datastores stats pubchem.compounds
+```
+
+Once it finishes, you can free up some disk space by deleting the previous copy:
+
+``` bash
+simmate datastores clean pubchem.compounds --old
+```
+
+See [our datastores guide](../full_guides/database/datastores.md) for more commands, such as running one step at a time.
 
 ### Updating
 
-PubChem changes a few thousand compounds each week. To update, rerun all of the steps above. `download_source_data` only downloads files that changed (by checking their md5 checksums). Afterwards, refresh the compounds that are already in the database:
+PubChem changes a few thousand compounds each week. To update, build the datastore again from the start. Only files that changed are downloaded (by checking their md5 checksums).
+
+``` bash
+simmate datastores build pubchem.compounds --restart
+```
+
+!!! warning
+    The live datastore is replaced as each step finishes, so lookups and similarity searches may not work until the build is done.
+
+Afterwards, refresh the compounds that are already in the database:
 
 ``` python
 from simmate.database import connect
@@ -142,6 +139,7 @@ PubChemCompound.load_cids(
         similar = PubChemCompoundDatastore.filter_to_mdf(
             similarity="CC(=O)Oc1ccccc1C(=O)O",
             similarity_count=50,
+            similarity_type="ecfp4_1024_faiss",
         )
         ```
 

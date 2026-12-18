@@ -203,6 +203,7 @@ nav = [
             { "Third-party data" = "full_guides/database/third_party_data.md" },
             { "Creating Data Apps" = "full_guides/database/creating_data_apps.md" },
             { "Creating New Tables" = "full_guides/database/creating_tables.md" },
+            { "Datastores" = "full_guides/database/datastores.md" },
         ]},
         { "Toolkit" = [
             { "Molecules" = [

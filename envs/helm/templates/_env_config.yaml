@@ -211,10 +211,6 @@
 - name: SIMMATE__WEBSITE__SHOW_FINANCES
   value: {{ .Values.simmate.website.show_finances | quote }}
 {{- end }}
-{{- if and .Values.simmate.chemspace .Values.simmate.chemspace.datastore_dir }}
-- name: SIMMATE__CHEMSPACE__DATASTORE_DIR
-  value: {{ .Values.simmate.chemspace.datastore_dir | quote }}
-{{- end }}
 {{- if and .Values.simmate.materials_project .Values.simmate.materials_project.api_key }}
 - name: SIMMATE__MATERIALS_PROJECT__API_KEY
   value: {{ .Values.simmate.materials_project.api_key | quote }}

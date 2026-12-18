@@ -4,7 +4,7 @@ import typer
 from rich import print
 from typer import Context
 
-from simmate.command_line.utilities import AlphabeticalGroup
+from simmate.command_line.utilities import AlphabeticalGroup, list_options
 from simmate.utils import logger
 
 workflows_app = typer.Typer(rich_markup_mode="markdown", cls=AlphabeticalGroup)
@@ -15,55 +15,6 @@ def workflows():
     """
     Commands for exploring, configuring, and executing Simmate workflows.
     """
-
-
-def list_options(options: list) -> int:
-    """
-    This is a utility for click (cli) that prints of list of items as a numbered
-    list. It prompts users to select an option from the list.
-
-    For example, `["item1", "item2", "item3"]` would print...
-    ```
-        (01) item1
-        (02) item2
-        (03) item3
-    ```
-
-    #### Parameters
-
-    - `options`:
-        a list of strings to choose from
-
-    #### Returns
-
-    - `selected_index`:
-        The integer value of the choice selected. This will follw python indexing
-        so the index of the options list. (e.g. if item1 was selected, 0 would be
-        returned)
-
-    """
-
-    # if only only option is given, we want to save the user time and just move to
-    # the next step
-    if len(options) == 1:
-        print(f"Automatically selected `{options[0]}` as it is the only option.")
-        return 0
-
-    for i, item in enumerate(options):
-        number = str(i + 1).zfill(2)
-        print(f"\t({number}) {item}")
-
-    # Have the user select an option. We use -1 because indexing count is from 0, not 1.
-    selected_index = typer.prompt("\n\nPlease choose a number:", type=int) - 1
-
-    if selected_index >= len(options) or selected_index < 0:
-        raise typer.BadParameter(
-            "Number does not match any the options provided. Exiting."
-        )
-
-    print(f"You have selectd `{options[selected_index]}`.")
-
-    return selected_index
 
 
 def parse_parameters(context: Context) -> dict:

@@ -378,9 +378,6 @@ class SimmateSettings:
             },
             "chemspace": {
                 "mode": "ftp",  # or s3
-                "datastore_dir": self.config_directory
-                / "datastore"
-                / "chemspace_freedom_4",
                 "s3": {
                     "url": None,
                     "access_key": None,

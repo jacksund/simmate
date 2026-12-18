@@ -1,9 +1,13 @@
 import shutil
 from collections import defaultdict
+from datetime import datetime
 from pathlib import Path
 
 import polars
+import pyarrow.parquet
+import yaml
 from django.utils.functional import classproperty
+from rich.filesize import decimal as format_size
 
 from simmate.config import settings
 from simmate.utils import (
@@ -65,9 +69,26 @@ class Datastore:
     #
     # so... you decide between 2x disk or 2x read speed
 
+    build_steps: dict[str, dict] = {}
+    """
+    The steps to build this datastore, in order. Each is the name of a method
+    and the kwargs to call it with. Use `build` to run all of them, or
+    `run_step` to run just one.
+    """
+
     # -------------------------------------------------------------------------
 
     # file/dir names
+
+    @classproperty
+    def name_full(cls) -> str:
+        """
+        The app and datastore name together (e.g. "pubchem.compounds"), which
+        is how datastores are named in the `simmate datastores` commands.
+        """
+        if cls.app_name:
+            return f"{cls.app_name}.{cls.datastore_name}"
+        return cls.datastore_name
 
     @classproperty
     def base_directory(cls) -> Path:
@@ -84,7 +105,8 @@ class Datastore:
         else:
             path = settings.config_directory / "datastores" / cls.datastore_name
 
-        return get_directory(path)
+        # not created here, so that checking on a datastore doesn't make folders
+        return path.absolute()
 
     @classproperty
     def directory(cls) -> Path:
@@ -113,8 +135,7 @@ class Datastore:
         """
         Returns a sorted list of existing parquet chunk files in the live directory.
         """
-        chunk_files = [f for f in cls.live_directory.rglob("*.parquet") if f.is_file()]
-        return sorted(chunk_files, key=lambda f: f.name)
+        return cls.get_files("live")
 
     @classproperty
     def chunk_files_wildcard(cls) -> Path:
@@ -122,6 +143,211 @@ class Datastore:
         Wildcard path object for the live directory + all parquet files in it.
         """
         return cls.live_directory / "**" / "*.parquet"
+
+    @classmethod
+    def get_files(cls, source: str = "live") -> list[Path]:
+        """
+        Returns a sorted list of the parquet files in the live, staging, or old
+        directory. This is empty if the directory doesn't exist.
+        """
+        if source not in ("live", "staging", "old"):
+            raise ValueError(f"Unknown source: {source}. Use live, staging, or old.")
+        files = [
+            f for f in (cls.base_directory / source).rglob("*.parquet") if f.is_file()
+        ]
+        # the full path breaks ties, as partitioned files all have the same name
+        return sorted(files, key=lambda f: (f.name, f))
+
+    @classmethod
+    def has_files(cls, source: str = "live") -> bool:
+        """
+        Whether the live, staging, or old directory has any parquet files. This
+        stops at the first one, as listing millions of files is slow.
+        """
+        return any((cls.base_directory / source).rglob("*.parquet"))
+
+    # -------------------------------------------------------------------------
+
+    # BUILDING
+
+    # Each step in `build_steps` reads from live and writes to staging, which
+    # is then promoted to live. To keep track of progress, each directory has a
+    # history file that lists the steps that made it (like the migrations table
+    # of a database). Staging starts with the history of live and adds its own
+    # step. The file moves with the directory when it is promoted.
+
+    @classmethod
+    def build(cls, start_at: str = None, restart: bool = False):
+        """
+        Runs all `build_steps` that are missing from the history, and promotes
+        staging after each one.
+
+        If an earlier build was interrupted, this continues from where it
+        stopped.
+
+        Args:
+            start_at: The step to start from, which runs it and all steps after
+                it. Use this to redo steps, or when progress is unknown because
+                steps were run without `run_step`.
+            restart: Whether to start over from the first step, such as when
+                there is new source data. This deletes anything in staging, and
+                live is replaced as each step finishes.
+        """
+        steps = list(cls.build_steps)
+        if not steps:
+            raise NotImplementedError(f"{cls.name_full} has no `build_steps` set.")
+        if start_at and restart:
+            raise ValueError("Only one of `start_at` or `restart` can be given.")
+        if start_at and start_at not in steps:
+            raise ValueError(f"Unknown step: {start_at}. Use one of {steps}.")
+
+        if start_at:
+            steps_to_run = steps[steps.index(start_at) :]
+        elif restart:
+            cls.clean(staging=True)
+            steps_to_run = steps
+        else:
+            # the last step may have finished without being promoted
+            history = cls.get_history("staging")
+            if history and history[-1]["finished_at"]:
+                cls.promote_staging()
+
+            # if a step was interrupted, staging has the latest history
+            history = cls.get_history("staging") or cls.get_history("live")
+            if not history and (cls.has_files("live") or cls.has_files("staging")):
+                raise RuntimeError(
+                    f"{cls.name_full} has files, but it is unknown which steps made "
+                    "them. Set `start_at` to the next step to run, or use `restart` "
+                    f"to start over. The steps are {steps}."
+                )
+
+            # the interrupted step goes first, as its files are still in staging
+            past_steps = [entry["step"] for entry in history]
+            steps_to_run = [
+                entry["step"]
+                for entry in history
+                if not entry["finished_at"] and entry["step"] in steps
+            ] + [step for step in steps if step not in past_steps]
+
+        if not steps_to_run:
+            logger.info(
+                f"{cls.name_full} is already built. Use `restart` to build it again."
+            )
+            return
+
+        for number, step in enumerate(steps_to_run, start=1):
+            logger.info(f"Step {number} of {len(steps_to_run)}: {step}")
+            cls.run_step(step)
+            # some steps have nothing to promote (e.g. downloads and indexes)
+            if cls.has_files("staging"):
+                cls.promote_staging()
+
+        logger.info(f"Finished building {cls.name_full}!")
+
+    @classmethod
+    def run_step(cls, step: str):
+        """
+        Runs one of the `build_steps`, leaving its results in staging. Call
+        `promote_staging` afterwards to use them.
+
+        If this step was interrupted earlier, then it continues from there. If
+        it already finished earlier, then it and all steps after it are removed
+        from the history, so that `build` redoes the later steps as well.
+        """
+        if step not in cls.build_steps:
+            raise ValueError(
+                f"Unknown step: {step}. Use one of {list(cls.build_steps)}."
+            )
+
+        history = cls.get_history("staging")
+        if not history or history[-1]["step"] != step:
+            # Steps skip any files that are already in staging, so files from
+            # another step would make this one skip work without any error
+            if cls.has_files("staging"):
+                staging_step = history[-1]["step"] if history else "an unknown step"
+                raise RuntimeError(
+                    f"Can't run {step}, because staging has files from "
+                    f"{staging_step}. Promote or clean staging first."
+                )
+
+            steps = list(cls.build_steps)
+            earlier_steps = steps[: steps.index(step)]
+            history = cls.get_history("live")
+            if not history and cls.has_files("live"):
+                # Live was made without `run_step`. This step uses those files, so
+                # the steps before it must be done, but nothing else is known.
+                history = [
+                    dict(
+                        step=earlier_step,
+                        kwargs=cls.build_steps[earlier_step],
+                        started_at="unknown",
+                        finished_at="unknown",
+                    )
+                    for earlier_step in earlier_steps
+                ]
+
+            # when running a step again, the steps after it need to be redone. A new
+            # step can be anywhere in `build_steps`, so it keeps the later ones.
+            if step in [entry["step"] for entry in history]:
+                history = [e for e in history if e["step"] in earlier_steps]
+            history.append(
+                dict(
+                    step=step,
+                    kwargs=cls.build_steps[step],
+                    started_at=datetime.now().astimezone().replace(microsecond=0),
+                    finished_at=None,
+                )
+            )
+            cls._write_history("staging", history)
+        elif history[-1]["finished_at"]:
+            logger.info(f"{step} already finished and is waiting to be promoted.")
+            return
+
+        getattr(cls, step)(**cls.build_steps[step])
+
+        history[-1]["finished_at"] = datetime.now().astimezone().replace(microsecond=0)
+        if cls.has_files("staging"):
+            cls._write_history("staging", history)
+            return
+
+        # The step didn't write any files (e.g. downloads and indexes), so there
+        # is nothing to promote. The files in live are still the same, so this
+        # only updates the step in its history and keeps the steps after it.
+        (cls.staging_directory / cls.history_name).unlink()
+        live_history = cls.get_history("live") or history[:-1]
+        if not live_history and cls.has_files("live"):
+            return  # it is still unknown which steps made live
+        past_steps = [entry["step"] for entry in live_history]
+        if step in past_steps:
+            live_history[past_steps.index(step)] = history[-1]
+        else:
+            live_history.append(history[-1])
+        cls._write_history("live", live_history)
+
+    history_name: str = "history.yaml"
+    """
+    The name of the file that lists the steps that made a directory.
+    """
+
+    @classmethod
+    def get_history(cls, source: str = "live") -> list[dict]:
+        """
+        The steps that made the live, staging, or old directory, in the order
+        that they were run. This is empty if the steps are unknown.
+
+        Each has a `step`, `kwargs`, `started_at`, and `finished_at`. The last
+        one has no `finished_at` if it is still running or was interrupted.
+        """
+        history_file = cls.base_directory / source / cls.history_name
+        if not history_file.exists():
+            return []
+        return yaml.safe_load(history_file.read_text()) or []
+
+    @classmethod
+    def _write_history(cls, source: str, history: list[dict]):
+        history_file = cls.base_directory / source / cls.history_name
+        history_file.parent.mkdir(parents=True, exist_ok=True)
+        history_file.write_text(yaml.safe_dump(history, sort_keys=False))
 
     # -------------------------------------------------------------------------
 
@@ -131,13 +357,19 @@ class Datastore:
         Promotes the staging directory to live, moving the current live
         directory to old.
         """
-        if not any(cls.staging_directory.iterdir()):
+        if not cls.has_files("staging"):
             logger.warning("Staging directory is empty. Nothing to promote.")
             return
 
+        history = cls.get_history("staging")
+        if history and not history[-1]["finished_at"]:
+            raise RuntimeError(
+                f"Can't promote staging, because {history[-1]['step']} was "
+                "interrupted. Run that step again to finish it."
+            )
+
         # 1. Remove old_directory if it exists
-        if cls.old_directory.exists():
-            shutil.rmtree(cls.old_directory)
+        cls.clean(old=True)
 
         # 2. Rename live to old
         if cls.live_directory.exists():
@@ -146,6 +378,104 @@ class Datastore:
         # 3. Rename staging to live
         if cls.staging_directory.exists():
             cls.staging_directory.rename(cls.live_directory)
+
+    @classmethod
+    def rollback(cls):
+        """
+        Swaps the old and live directories, which undoes the last promotion.
+        Running this a second time swaps them back.
+        """
+        if not cls.has_files("old"):
+            logger.warning("Old directory is empty. Nothing to roll back to.")
+            return
+
+        # staging was made from the current live files, so its remaining files
+        # can't be made from the old ones
+        if cls.has_files("staging"):
+            raise RuntimeError(
+                "Can't roll back while staging has files. Clean staging first."
+            )
+
+        swap_directory = cls.base_directory / "swap"
+        cls.live_directory.rename(swap_directory)
+        cls.old_directory.rename(cls.live_directory)
+        swap_directory.rename(cls.old_directory)
+
+    @classmethod
+    def clean(cls, staging: bool = False, old: bool = False):
+        """
+        Deletes the staging and/or old directories. Live is never deleted.
+        """
+        if staging and (cls.base_directory / "staging").exists():
+            shutil.rmtree(cls.base_directory / "staging")
+        if old and cls.old_directory.exists():
+            shutil.rmtree(cls.old_directory)
+
+    # -------------------------------------------------------------------------
+
+    @classmethod
+    def get_stats(cls, source: str = "live") -> dict:
+        """
+        Gives the last build step, files, rows, size, and columns of the live,
+        staging, or old directory. Only the footer of each file is read.
+        """
+        files = cls.get_files(source)
+        history = cls.get_history(source)
+        if not history:
+            progress = "unknown steps" if files else "empty"
+        else:
+            past_steps = [entry["step"] for entry in history]
+            num_done = sum(step in past_steps for step in cls.build_steps)
+            progress = f"{num_done} of {len(cls.build_steps)}"
+            if not history[-1]["finished_at"]:
+                progress += " (unfinished)"
+
+        return dict(
+            step=history[-1]["step"] if history else None,
+            progress=progress,
+            num_files=len(files),
+            num_rows=sum(pyarrow.parquet.read_metadata(f).num_rows for f in files),
+            size=format_size(sum(f.stat().st_size for f in files)),
+            columns=polars.read_parquet_schema(files[0]).names() if files else [],
+        )
+
+    @classmethod
+    def show_stats(cls):
+        """
+        Prints the stats of each directory, the similarity search indexes, and
+        the build steps.
+        """
+        print(f"{cls.name_full} ({cls.base_directory})\n")
+
+        for source in ("live", "staging", "old"):
+            stats = cls.get_stats(source)
+            print(f"{source.upper()}: {stats['progress']}")
+            if not stats["num_files"]:
+                continue
+            print(f"    step:    {stats['step'] or 'unknown'}")
+            print(f"    files:   {stats['num_files']:,}")
+            print(f"    rows:    {stats['num_rows']:,}")
+            print(f"    size:    {stats['size']}")
+            print(f"    columns: {', '.join(stats['columns'])}")
+
+        vectors_directory = cls.base_directory / "vectors"
+        index_files = [f for f in vectors_directory.glob("*") if f.is_file()]
+        if index_files:
+            size = format_size(sum(f.stat().st_size for f in index_files))
+            print(f"INDEXES: {len(index_files):,} files ({size})")
+
+        print("\nBUILD STEPS (live):" if cls.build_steps else "\nBUILD STEPS: none")
+        finished_at = {
+            entry["step"]: str(entry["finished_at"])[:16]  # up to the minute
+            for entry in cls.get_history("live")
+        }
+        for number, step in enumerate(cls.build_steps, start=1):
+            mark = "X" if step in finished_at else " "
+            print(
+                f"    [{mark}] ({number:02d}) {step:<30} {finished_at.get(step, '')}".rstrip()
+            )
+
+    # -------------------------------------------------------------------------
 
     @classmethod
     def get_chunk_file(cls, chunk_key: int) -> Path:
@@ -169,25 +499,37 @@ class Datastore:
         )
 
     @classmethod
+    def _write_chunk(cls, df: polars.DataFrame, path: Path):
+        """
+        Writes a parquet file using a temporary file first, so that an
+        interrupted write never leaves behind a partial parquet file.
+        """
+        temp_path = path.with_suffix(".tmp")
+        df.write_parquet(temp_path, compression=cls.compression_mode)
+        temp_path.replace(path)
+
+    @classmethod
     def _process_chunks(cls, transform_func, parallel_job: bool = False):
         """
         Iterates through chunk files, applies a transformation to each DataFrame,
         and saves the result to the staging directory.
         """
-        files_to_process = []
-        output_paths = {}
-        for file in cls.chunk_files:
-            rel_path = file.relative_to(cls.live_directory)
-            output_path = cls.staging_directory / rel_path
-            output_paths[file] = output_path
-            if not output_path.exists():
-                files_to_process.append(file)
+        files_to_process = [
+            file
+            for file in cls.chunk_files
+            if not (
+                cls.staging_directory / file.relative_to(cls.live_directory)
+            ).exists()
+        ]
 
+        # this is pickled for each parallel job, so it shouldn't use the file list
         def worker(file_path: Path):
-            output_path = output_paths[file_path]
+            output_path = cls.staging_directory / file_path.relative_to(
+                cls.live_directory
+            )
             output_path.parent.mkdir(parents=True, exist_ok=True)
             df = transform_func(polars.read_parquet(file_path))
-            df.write_parquet(output_path, compression=cls.compression_mode)
+            cls._write_chunk(df, output_path)
 
         dispatch(
             files_to_process,
@@ -259,11 +601,9 @@ class Datastore:
         """
         Returns a random sample of n rows from the datastore.
         """
-        directory = getattr(cls, f"{source}_directory")
-        files = sorted(
-            [f for f in directory.rglob("*.parquet") if f.is_file()],
-            key=lambda f: f.name,
-        )
+        files = cls.get_files(source)
+        if not files:
+            raise FileNotFoundError(f"{cls.name_full} has no files in {source}.")
         return polars.read_parquet(files[0], n_rows=n)
 
     @classmethod
@@ -271,19 +611,20 @@ class Datastore:
         """
         Returns the schema (column names and types) from the first chunk file.
         """
-        directory = getattr(cls, f"{source}_directory")
-        files = sorted(
-            [f for f in directory.rglob("*.parquet") if f.is_file()],
-            key=lambda f: f.name,
-        )
+        files = cls.get_files(source)
+        if not files:
+            raise FileNotFoundError(f"{cls.name_full} has no files in {source}.")
         return polars.read_parquet_schema(files[0])
 
     @classmethod
-    def count(cls) -> int:
+    def count(cls, source: str = "live") -> int:
         """
-        Returns the total number of rows across all chunk files.
+        Returns the total number of rows across all chunk files. Only the
+        footer of each file is read.
         """
-        return cls.lf.select(polars.len()).collect().item()
+        return sum(
+            pyarrow.parquet.read_metadata(f).num_rows for f in cls.get_files(source)
+        )
 
     # -------------------------------------------------------------------------
 
@@ -304,7 +645,7 @@ class Datastore:
                 .otherwise(polars.col(col))
                 .alias(col)
             )
-        df.write_parquet(file, compression=cls.compression_mode)
+        cls._write_chunk(df, file)
 
     @classmethod
     def update_rows_bulk(cls, ids_to_update: list[int], updates: dict):
@@ -330,7 +671,7 @@ class Datastore:
                     .otherwise(polars.col(col))
                     .alias(col)
                 )
-            df.write_parquet(file, compression=cls.compression_mode)
+            cls._write_chunk(df, file)
 
     # -------------------------------------------------------------------------
 
@@ -407,7 +748,7 @@ class Datastore:
                 logger.info(f"Skipping {partition_column}={val} - no rows found.")
                 return
 
-            df.write_parquet(output_path, compression=cls.compression_mode)
+            cls._write_chunk(df, output_path)
             logger.info(f"Repartitioned {partition_column}={val} | Rows: {len(df):,}")
 
         dispatch(
@@ -424,89 +765,74 @@ class Datastore:
     ) -> None:
         """
         Memory-efficient repartition that processes chunk files in batches,
-        writing hive-partitioned parquet files to the staging directory with
-        deterministic names (batch_XXXXXX.parquet) so interrupted runs resume
-        without reprocessing completed batches.
+        writing hive-partitioned parquet files to the staging directory. The
+        batches are then merged into one combined.parquet for each partition.
 
-        After all batches finish, call consolidate_staging() then promote_staging().
+        Interrupted runs continue from the batch that they stopped at. The
+        `batch_size` can be changed when continuing (e.g. if memory ran out).
+
+        Call promote_staging() after this finishes.
         """
+        if isinstance(partition_columns, str):
+            partition_columns = [partition_columns]
+        partition_glob = "/".join(f"{column}=*" for column in partition_columns)
 
-        batches = list(chunk_list(cls.chunk_files, batch_size))
-        logger.info(f"repartition_batched: {len(batches)} batches of ≤{batch_size}")
+        # 1. Split each batch of chunk files into partitions
 
-        def _make_provider(batch_idx: int):
-            batch_name = f"batch_{batch_idx:06d}.parquet"
+        # Each batch writes to many partitions at once, so its files can't be
+        # used to check if it finished. Instead, the number of chunk files that
+        # are done is saved after each batch.
+        progress_file = cls.staging_directory / "num_files_done.txt"
+        num_done = int(progress_file.read_text()) if progress_file.exists() else 0
 
-            def provider(args) -> str:
+        chunk_files = cls.chunk_files
+        if num_done:
+            logger.info(f"Skipping {num_done} of {len(chunk_files)} files - done")
+
+        # the next batch may have been interrupted, so remove what it wrote
+        for file in cls.staging_directory.glob(
+            f"{partition_glob}/batch_{num_done:06d}.parquet"
+        ):
+            file.unlink()
+
+        for batch in chunk_list(chunk_files[num_done:], batch_size):
+            batch_name = f"batch_{num_done:06d}.parquet"
+
+            def provider(args, batch_name=batch_name) -> str:
                 hive_path = cls.staging_directory
                 for col in args.partition_keys.columns:
                     hive_path = hive_path / f"{col}={args.partition_keys[col][0]}"
                 return str(hive_path / batch_name)
 
-            return provider
-
-        for i, batch in enumerate(batches):
-            if any(cls.staging_directory.rglob(f"batch_{i:06d}.parquet")):
-                logger.info(f"Skipping batch {i + 1}/{len(batches)} - already done")
-                continue
-
             polars.scan_parquet([str(f) for f in batch]).sink_parquet(
                 polars.PartitionBy(
                     base_path=cls.staging_directory,
                     key=partition_columns,
-                    file_path_provider=_make_provider(i),
+                    file_path_provider=provider,
                 ),
                 mkdir=True,
             )
-            logger.info(f"Batch {i + 1}/{len(batches)} complete")
+            num_done += len(batch)
+            progress_file.write_text(str(num_done))
+            logger.info(f"Repartitioned {num_done} of {len(chunk_files)} files")
 
-        logger.info(
-            "repartition_batched complete! Run consolidate_staging() then promote_staging()."
-        )
-
-    @classmethod
-    def consolidate_staging(cls) -> None:
-        """
-        Merges batch parquet files within each hive partition folder in the
-        staging directory into a single combined.parquet.
-
-        Intended to be called after repartition_batched() and before promote_staging().
-        """
-        # For single-level chunk_key partitioning, the partition dirs are just
-        # the immediate chunk_key=* children. A non-recursive glob avoids
-        # walking the millions of leaf parquet files that rglob("*") would
-        # enumerate -- the io bottleneck on massive datastores (20k+ chunks).
-        # Any other layout falls back to a recursive scan for leaf dirs.
-        top_dirs = [d for d in cls.staging_directory.iterdir() if d.is_dir()]
-        if top_dirs and all(d.name.startswith("chunk_key=") for d in top_dirs):
-            partition_dirs = top_dirs
-        else:
-            partition_dirs = [
-                d
-                for d in cls.staging_directory.rglob("*")
-                if d.is_dir() and any(d.glob("*.parquet"))
-            ]
-
-        partition_dirs.sort()
-        for partition_dir in partition_dirs:
-            batch_files = list(partition_dir.glob("batch_*.parquet"))
+        # 2. Merge the batches of each partition
+        for partition_dir in sorted(cls.staging_directory.glob(partition_glob)):
+            # sorted so that the row order does not depend on the batches
+            batch_files = sorted(partition_dir.glob("batch_*.parquet"))
             if not batch_files:
                 continue
 
+            # If this exists, an earlier run was interrupted while deleting the
+            # batch files. Their rows are already in the combined file.
             combined_path = partition_dir / "combined.parquet"
-            if combined_path.exists():
-                logger.info(f"Skipping {partition_dir.name} - already consolidated")
-                continue
+            if not combined_path.exists():
+                cls._write_chunk(polars.read_parquet(batch_files), combined_path)
+            for file in batch_files:
+                file.unlink()
+            logger.info(f"Merged {len(batch_files)} batches of {partition_dir.name}")
 
-            df = polars.read_parquet(batch_files)
-            df.write_parquet(combined_path, compression=cls.compression_mode)
-            for f in batch_files:
-                f.unlink()
-            logger.info(
-                f"Consolidated {len(batch_files)} batch files → {partition_dir.name}/combined.parquet ({len(df):,} rows)"
-            )
-
-        logger.info("consolidate_staging complete! Run promote_staging() to go live.")
+        logger.info("Repartition complete!")
 
     # -------------------------------------------------------------------------
 

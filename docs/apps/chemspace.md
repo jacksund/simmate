@@ -39,10 +39,31 @@ simmate config test chemspace
 simmate database update
 ```
 
-4. Download all ChemSpace datasets:
-``` shell
-simmate database load chemspace
+4. (Optional) Build the datastore, as described below.
+
+--------------------------------------------------------------------------------
+
+## Building the datastore
+
+ChemSpace's Freedom Space is too large to load into the database, so `simmate database load chemspace` is not supported. Instead, it is built into a datastore (`chemspace.freedom_4`).
+
+1. Add the S3 credentials that ChemSpace gave you to your settings:
+``` yaml
+chemspace:
+  s3:
+    url: https://example.com
+    access_key: example-key
+    secret_key: example-secret
+    buckets:
+      example-bucket: example/prefix
 ```
+
+2. Download the source files (to `~/simmate/chemspace/raw/`) and run every step:
+``` shell
+simmate datastores build chemspace.freedom_4
+```
+
+If the build is interrupted, run the same command again to continue from where it stopped. See [our datastores guide](../full_guides/database/datastores.md) for more commands.
 
 --------------------------------------------------------------------------------
 

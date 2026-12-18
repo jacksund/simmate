@@ -67,7 +67,7 @@ class MoleculeDatastore(Datastore):
             init_substructure_lib: Pre-initialize substructure library in the MDF.
             init_morgan_fp_lib: Pre-initialize Morgan fingerprint library in the MDF.
             parallel: Use parallel processing in MoleculeDataFrame initialization.
-            **kwargs: Django-style column filters (e.g. ``MW__lte=500``).
+            **kwargs: Django-style column filters (e.g. ``num_atoms_heavy__lte=30``).
 
         Returns:
             MoleculeDataFrame filtered to matching rows.
@@ -306,10 +306,6 @@ class MoleculeDatastore(Datastore):
         """
         Add fingerprint column(s) to each chunk parquet.
 
-        Note:
-            For bulk dataset builds, run after ``repartition("chunk_key")``
-            and ``promote_staging()`` have completed.
-
         Args:
             fingerprint_type: Controls which fingerprint column(s) are added.
 
@@ -373,7 +369,7 @@ class MoleculeDatastore(Datastore):
         if not cls.chunk_files:
             raise FileNotFoundError(
                 "The datastore must be built before rows can be added. "
-                f"See the {cls.__name__} docstring for the setup steps."
+                f"Use `simmate datastores build {cls.name_full}`."
             )
         schema = cls.schema()
         live_columns = set(schema.names())
@@ -432,7 +428,7 @@ class MoleculeDatastore(Datastore):
                 ],
                 how="diagonal_relaxed",
             )
-            df_combined.write_parquet(file, compression=cls.compression_mode)
+            cls._write_chunk(df_combined, file)
 
         logger.info(f"Wrote {len(df):,} rows")
 
