@@ -4,6 +4,7 @@ from django.shortcuts import get_object_or_404, render
 from simmate.apps.rdkit.models import Molecule
 from simmate.config import settings
 from simmate.database.core import DatabaseTable
+from simmate.website.data_explorer.components import TableComponent
 from simmate.website.htmx.utils import get_component
 from simmate.website.utils import get_pagination_urls
 
@@ -32,6 +33,16 @@ _SAFE_COMPONENTS = {
 }
 
 
+def get_component_safe(table_name: str) -> type[TableComponent]:
+    """
+    Grabs the data explorer component for a table name. Names that are not
+    allowed via the `website.data` setting (e.g. a typo in the URL) give a 404.
+    """
+    if table_name not in _SAFE_COMPONENTS:
+        raise Http404(f"Unknown table: '{table_name}'")
+    return _SAFE_COMPONENTS[table_name]
+
+
 def get_table_safe(table_name: str) -> DatabaseTable:
     """
     Utilitiy to grab the relevant database table using the table name or import path.
@@ -41,7 +52,7 @@ def get_table_safe(table_name: str) -> DatabaseTable:
     that could grab sensitive tables, such as those with API keys or passwords
     hashes.
     """
-    component = _SAFE_COMPONENTS[table_name]
+    component = get_component_safe(table_name)
     return component.table
 
 
@@ -106,7 +117,7 @@ def home(request):
 
 
 def table_about(request, table_name):
-    component = _SAFE_COMPONENTS[table_name]
+    component = get_component_safe(table_name)
     table = component.table
     context = {
         "table": table,
@@ -121,7 +132,7 @@ def table_about(request, table_name):
 
 def table_entries(request, table_name):
 
-    component_class = _SAFE_COMPONENTS[table_name]
+    component_class = get_component_safe(table_name)
     component = component_class(component_type="dashboard", request=request)
 
     # TODO: support datastores
@@ -175,7 +186,7 @@ def table_entries(request, table_name):
 
 def table_entry(request, table_name, table_entry_id):
 
-    component_class = _SAFE_COMPONENTS[table_name]
+    component_class = get_component_safe(table_name)
     table_entry = get_table_entry_safe(table_name, table_entry_id)
 
     # move to proper view function based on requested format
@@ -255,7 +266,7 @@ def table_search(request, table_name):
 
 def table_entry_new(request, table_name):
 
-    component_class = _SAFE_COMPONENTS[table_name]
+    component_class = get_component_safe(table_name)
     context = {
         "component_name": component_class.component_name,
         "page_title": table_name,
