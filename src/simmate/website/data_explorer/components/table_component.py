@@ -90,6 +90,8 @@ class TableComponent(
             return self.template_names["default"]
         elif self.component_type == "dashboard":
             return "data_explorer/dashboard.html"
+        elif self.component_type == "entries":
+            return "data_explorer/entries.html"
         # TODO: consider adding default templates for other types
         else:
             raise Exception(

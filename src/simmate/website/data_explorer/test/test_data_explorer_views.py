@@ -53,6 +53,23 @@ def test_table_views(client, table_name):
 
 @pytest.mark.django_db
 @pytest.mark.parametrize(
+    "table_name",
+    [
+        "ChemblDocument",
+        "Dynamics",
+        "PubChemCompound",
+    ],
+)
+def test_table_views_default_entries_template(client, table_name):
+    # these components don't set an "entries" template, so the generic one is used
+    url = reverse("data_explorer:table", kwargs={"table_name": table_name})
+    response = client.get(url)
+    assert response.status_code == 200
+    assertTemplateUsed(response, "data_explorer/entries.html")
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
     "view_name, kwargs",
     [
         ("data_explorer:table", {}),
