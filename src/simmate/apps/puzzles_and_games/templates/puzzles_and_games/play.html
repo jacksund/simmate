@@ -1,0 +1,26 @@
+{% extends "core/site_base.html" %}
+{% load static %}
+{% block tabtitle %}{{ game.title }} - Simmate{% endblock %}
+{% block body %}
+    <div class="text-center pt-3 mb-4">
+        <h1 class="h2 fw-bold mb-0">
+            <i class="bi {{ game.icon }} me-2"></i>{{ game.title }}
+        </h1>
+        <small class="text-muted">
+            {{ date|date:"l, F j, Y" }} ·
+            <a href="{% url 'puzzles_and_games:archive' game.name %}">Archive</a>
+        </small>
+        <p class="text-muted small mt-2 mx-auto" style="max-width: 40rem">{{ game.rules }}</p>
+    </div>
+    {% if puzzle %}
+        {% htmx_component game puzzle=puzzle %}
+    {% else %}
+        <div class="alert alert-secondary text-center mx-auto"
+             style="max-width: 40rem">This puzzle isn't ready yet. Try another game, or check back later.</div>
+    {% endif %}
+{% endblock %}
+{% block extrafooter %}
+    {% if game.script %}
+        <script src="{% static game.script %}"></script>
+    {% endif %}
+{% endblock %}

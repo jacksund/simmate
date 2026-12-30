@@ -1,0 +1,97 @@
+{% extends "puzzles_and_games/game_base.html" %}
+{% block game %}
+    <style>
+        .crossword-grid {
+            display: grid;
+            gap: 2px;
+            max-width: 32rem;
+        }
+
+        .crossword-square {
+            position: relative;
+            aspect-ratio: 1;
+        }
+
+        .crossword-square small {
+            position: absolute;
+            top: 0;
+            left: 2px;
+            font-size: 0.55rem;
+            pointer-events: none;
+        }
+
+        .crossword-cell {
+            width: 100%;
+            height: 100%;
+            padding: 0;
+            border: 1px solid gray;
+            border-radius: 3px;
+            text-align: center;
+            text-transform: uppercase;
+            font-weight: bold;
+            color: black;
+            background-color: white;
+        }
+
+        .crossword-cell.crossword-active { background-color: lightblue; }
+        .crossword-cell:focus { background-color: gold; outline: none; }
+        .crossword-cell.crossword-wrong { color: firebrick; background-color: mistyrose; }
+        .crossword-clue { cursor: pointer; }
+        .crossword-clue.crossword-active { background-color: lightblue; color: black; }
+    </style>
+    <h2 class="h5 text-center">{{ content.title }}</h2>
+    {% include "htmx/partials/action_alert.html" %}
+    <div class="row g-4 crossword">
+        <div class="col-lg-6">
+            <div class="crossword-grid mx-auto"
+                 style="grid-template-columns: repeat({{ ncolumns }}, minmax(0, 1fr))"
+                 {% if not attempt.is_complete %}{% htmx_post method_name="save_letters" trigger="input delay:1s" javascript_only=True indicator="None" %}{% endif %}>
+                {% for row in rows %}
+                    {% for cell in row %}
+                        <div class="crossword-square">
+                            {% if cell.number is not None %}
+                                <small>{{ cell.number }}</small>
+                                <input name="cell-{{ cell.row }}-{{ cell.column }}"
+                                       class="crossword-cell {% if cell.is_wrong %}crossword-wrong{% endif %}"
+                                       value="{{ cell.letter }}"
+                                       data-row="{{ cell.row }}"
+                                       data-column="{{ cell.column }}"
+                                       aria-label="Row {{ cell.row|add:1 }}, column {{ cell.column|add:1 }}"
+                                       autocomplete="off"
+                                       {% if attempt.is_complete %}disabled{% endif %}>
+                            {% endif %}
+                        </div>
+                    {% endfor %}
+                {% endfor %}
+            </div>
+            {% if not attempt.is_complete %}
+                <div class="d-flex justify-content-center gap-2 mt-3">
+                    {% htmx_button method_name="check_letters" label="Check" grouped=True %}
+                    <button type="button"
+                            class="btn btn-outline-secondary"
+                            hx-confirm="Show the answers and end the game with 0 points?"
+                            {% htmx_post method_name="give_up" trigger="click" %}>Give up</button>
+                </div>
+            {% endif %}
+        </div>
+        <div class="col-lg-6">
+            <div class="row">
+                {% for title, entries in clue_lists %}
+                    <div class="col-sm-6">
+                        <h3 class="h6 fw-bold">{{ title }}</h3>
+                        <ul class="list-unstyled small">
+                            {% for entry in entries %}
+                                <li class="crossword-clue rounded px-1 mb-1"
+                                    data-direction="{{ entry.direction }}"
+                                    data-row="{{ entry.row }}"
+                                    data-column="{{ entry.column }}">
+                                    <strong>{{ entry.number }}.</strong> {{ entry.clue }} ({{ entry.length }})
+                                </li>
+                            {% endfor %}
+                        </ul>
+                    </div>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+{% endblock %}

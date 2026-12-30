@@ -37,6 +37,7 @@ apps:
 - simmate.apps.configs.MaterialsProjectConfig
 - simmate.apps.configs.OqmdConfig
 - simmate.apps.configs.PriceCatalogConfig
+- simmate.apps.configs.PuzzlesAndGamesConfig
 - simmate.apps.configs.QuantumEspressoConfig
 - simmate.apps.configs.VaspConfig
 ```

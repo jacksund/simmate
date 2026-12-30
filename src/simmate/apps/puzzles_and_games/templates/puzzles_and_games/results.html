@@ -1,0 +1,39 @@
+{# Shown under every game once it is over #}
+<div class="card shadow-sm border-light-subtle mt-4 mx-auto"
+     style="max-width: 40rem">
+    <div class="card-body">
+        <div class="text-center mb-4">
+            <h2 class="h4 fw-bold">
+                {% if attempt.is_won %}
+                    Nicely done!
+                {% else %}
+                    Better luck next time!
+                {% endif %}
+            </h2>
+            <span class="fs-5">{{ attempt.score }} points</span>
+            <span class="text-muted">in {{ attempt.time_taken }}</span>
+        </div>
+        {% if stats %}
+            {% include "puzzles_and_games/stats.html" %}
+        {% else %}
+            <p class="text-center text-muted small">Sign in to save your results and keep a streak.</p>
+        {% endif %}
+        <h3 class="h6 fw-semibold">Leaderboard</h3>
+        <table class="table table-sm mb-0">
+            <tbody>
+                {% for entry in leaderboard %}
+                    <tr {% if entry.pk == attempt.pk %}class="table-primary"{% endif %}>
+                        <td>{{ forloop.counter }}</td>
+                        <td>{{ entry.user.username }}</td>
+                        <td class="text-end">{{ entry.score }}</td>
+                        <td class="text-end text-muted">{{ entry.time_taken }}</td>
+                    </tr>
+                {% empty %}
+                    <tr>
+                        <td class="text-center text-muted">Nobody finished this puzzle on its day.</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>

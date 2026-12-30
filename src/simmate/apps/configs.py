@@ -154,6 +154,13 @@ class PubchemConfig(AppConfig):
     name = "simmate.apps.pubchem"
 
 
+class PuzzlesAndGamesConfig(AppConfig):
+    name = "simmate.apps.puzzles_and_games"
+    verbose_name = "Puzzles and Games"
+    description_short = "Daily science games, such as a mini crossword and trivia"
+    app_card_template = "puzzles_and_games/app_card.html"
+
+
 class QuantumEspressoConfig(AppConfig):
     name = "simmate.apps.quantum_espresso"
 

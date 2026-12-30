@@ -44,6 +44,7 @@ Apps are installable Simmate add-ons. Each one adds support for a third-party so
 | Price Catalog         | :material-beaker-outline: `other` | --                 | --                 | :white_check_mark: | --                 |
 | Project Management    | :material-beaker-outline: `other` | --                 | --                 | --                 | :white_check_mark: |
 | PubChem               | :simple-moleculer: `molecule`     | --                 | --                 | :white_check_mark: | --                 |
+| Puzzles and Games     | :material-beaker-outline: `other` | --                 | --                 | --                 | :white_check_mark: |
 | Quantum Espresso      | :simple-crystal: `crystal`        | :white_check_mark: | :white_check_mark: | --                 | --                 |
 | RDKit                 | :simple-moleculer: `molecule`     | --                 | --                 | --                 | --                 |
 | Schrodinger           | :simple-moleculer: `molecule`     | --                 | :white_check_mark: | --                 | --                 |

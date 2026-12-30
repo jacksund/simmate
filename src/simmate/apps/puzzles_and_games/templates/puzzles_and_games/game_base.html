@@ -1,0 +1,8 @@
+{% extends "htmx/form_base.html" %}
+{# The frame of every game, which adds the results once it is over #}
+{% block form %}
+    {% block game %}{% endblock %}
+    {% if attempt.is_complete %}
+        {% include "puzzles_and_games/results.html" %}
+    {% endif %}
+{% endblock %}

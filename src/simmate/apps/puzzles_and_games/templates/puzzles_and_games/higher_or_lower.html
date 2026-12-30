@@ -1,0 +1,34 @@
+{% extends "puzzles_and_games/game_base.html" %}
+{% block game %}
+    <div class="mx-auto" style="max-width: 40rem">
+        {% if last_pair %}
+            <div class="alert {% if last_is_correct %}alert-success{% else %}alert-danger{% endif %} text-center small">
+                <strong>
+                    {% if last_is_correct %}
+                        Correct!
+                    {% else %}
+                        Not quite!
+                    {% endif %}
+                </strong>
+                The {{ last_pair.label }} of {{ last_pair.left.name }} is {{ last_values.left|floatformat:"-2g" }}{% if last_pair.units %} {{ last_pair.units }}{% endif %},
+                and {{ last_pair.right.name }}'s is {{ last_values.right|floatformat:"-2g" }}{% if last_pair.units %} {{ last_pair.units }}{% endif %}.
+            </div>
+        {% endif %}
+        {% if not attempt.is_complete %}
+            <p class="text-center text-muted small mb-1">Question {{ index|add:1 }} of {{ content.pairs|length }}</p>
+            <h2 class="h5 text-center mb-3">Which has the higher {{ pair.label }}?</h2>
+            <div class="row g-3">
+                {% for element, pick_kwargs in sides %}
+                    <div class="col-6">
+                        <button type="button"
+                                class="btn btn-outline-primary w-100 py-4"
+                                hx-disabled-elt="this"
+                                {% htmx_post method_name="submit_pick" trigger="click" method_kwargs=pick_kwargs %}>
+                            <span class="h2 d-block fw-bold">{{ element.symbol }}</span>{{ element.name }}
+                        </button>
+                    </div>
+                {% endfor %}
+            </div>
+        {% endif %}
+    </div>
+{% endblock %}

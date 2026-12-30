@@ -1,0 +1,19 @@
+{# Text box for games where the player types an answer. Optionally expects `placeholder` and `list` (a datalist id) #}
+<div class="input-group mx-auto mb-3" style="max-width: 24rem">
+    <input name="guess"
+           type="text"
+           class="form-control"
+           aria-label="Your guess"
+           placeholder="{{ placeholder|default:'Type your guess...' }}"
+           value="{{ component.form_data.guess|default_if_none:'' }}"
+           maxlength="100"
+           autocomplete="off"
+           autocapitalize="off"
+           spellcheck="false"
+           autofocus
+           {% if list %}list="{{ list }}"{% endif %}
+           {% htmx_post method_name="submit_guess" trigger="keydown[key=='Enter']" %}>
+    <button type="button"
+            class="btn btn-primary"
+            {% htmx_post method_name="submit_guess" trigger="click" %}>Guess</button>
+</div>

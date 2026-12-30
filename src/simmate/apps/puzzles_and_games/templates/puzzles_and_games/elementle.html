@@ -1,0 +1,58 @@
+{% extends "puzzles_and_games/game_base.html" %}
+{% block game %}
+    <div class="mx-auto" style="max-width: 40rem">
+        {% include "htmx/partials/action_alert.html" %}
+        {% if not attempt.is_complete %}
+            {% include "puzzles_and_games/guess_input.html" with placeholder="Element name or symbol..." list="element-names" %}
+            <datalist id="element-names">
+                {% for element in elements %}<option value="{{ element.name }}"></option>{% endfor %}
+            </datalist>
+            <p class="text-center text-muted small">{{ guesses_left }} guess{{ guesses_left|pluralize:"es" }} left</p>
+        {% else %}
+            <p class="text-center fs-5">
+                The answer was <strong>{{ answer.name }} ({{ answer.symbol }})</strong>, element {{ answer.number }}.
+            </p>
+        {% endif %}
+        {% if guesses %}
+            <div class="table-responsive">
+                <table class="table table-borderless text-center align-middle small">
+                    <thead>
+                        <tr>
+                            <th>Guess</th>
+                            {% for hint in guesses.0.hints %}<th>{{ hint.property|capfirst }}</th>{% endfor %}
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for guess in guesses %}
+                            <tr>
+                                <td class="fw-bold" title="{{ guess.element.name }}">{{ guess.element.symbol }}</td>
+                                {% for hint in guess.hints %}
+                                    <td class="border border-2 border-white rounded {% if hint.hint == 'match' %}bg-success-subtle{% else %}bg-secondary-subtle{% endif %}">
+                                        {% if hint.value is None %}
+                                            --
+                                        {% elif hint.property == "block" %}
+                                            {{ hint.value }}
+                                        {% else %}
+                                            {{ hint.value|floatformat:"-2" }}
+                                        {% endif %}
+                                        {% if hint.hint == "higher" %}
+                                            <i class="bi bi-arrow-up" title="The answer is higher"></i>
+                                        {% elif hint.hint == "lower" %}
+                                            <i class="bi bi-arrow-down" title="The answer is lower"></i>
+                                        {% elif hint.hint == "match" %}
+                                            <i class="bi bi-check" title="Match"></i>
+                                        {% elif hint.hint == "different" %}
+                                            <i class="bi bi-x" title="Not a match"></i>
+                                        {% else %}
+                                            <span class="text-muted">no data</span>
+                                        {% endif %}
+                                    </td>
+                                {% endfor %}
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% endif %}
+    </div>
+{% endblock %}

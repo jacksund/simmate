@@ -1,0 +1,33 @@
+{% extends "puzzles_and_games/game_base.html" %}
+{% block game %}
+    <div class="mx-auto" style="max-width: 40rem">
+        <p class="text-center">
+            Category: <strong>{{ content.category|capfirst }}</strong>
+        </p>
+        <ol class="list-group list-group-numbered mb-3">
+            {% for clue in clues %}
+                <li class="list-group-item d-flex gap-2">
+                    <div>
+                        {{ clue.text }}
+                        {% if clue.guess %}
+                            <div class="small text-muted">You guessed: {{ clue.guess }}</div>
+                        {% elif clue.guess == "" %}
+                            <div class="small text-muted">Skipped</div>
+                        {% endif %}
+                    </div>
+                </li>
+            {% endfor %}
+        </ol>
+        {% include "htmx/partials/action_alert.html" %}
+        {% if not attempt.is_complete %}
+            <p class="text-center text-muted small mb-2">Clue {{ clues|length }} of {{ content.clues|length }}</p>
+            {% include "puzzles_and_games/guess_input.html" %}
+            {% htmx_button method_name="skip_clue" label="Skip" theme="outline-secondary" small=True %}
+        {% else %}
+            <p class="text-center fs-5 mb-1">
+                The answer was <strong>{{ solution.answer }}</strong>.
+            </p>
+            <p class="text-center text-muted">{{ solution.fun_fact }}</p>
+        {% endif %}
+    </div>
+{% endblock %}
