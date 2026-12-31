@@ -4,13 +4,17 @@
     <div class="card-body">
         <div class="text-center mb-4">
             <h2 class="h4 fw-bold">
-                {% if attempt.is_won %}
+                {% if not component.has_wins %}
+                    {{ attempt.score }}% correct
+                {% elif attempt.is_won %}
                     Nicely done!
                 {% else %}
                     Better luck next time!
                 {% endif %}
             </h2>
-            <span class="fs-5">{{ attempt.score }} points</span>
+            {% if component.has_wins %}
+                <span class="fs-5">{{ attempt.score }} points</span>
+            {% endif %}
             <span class="text-muted">in {{ attempt.time_taken }}</span>
         </div>
         {% if stats %}

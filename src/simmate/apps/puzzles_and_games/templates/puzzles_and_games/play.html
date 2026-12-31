@@ -5,12 +5,19 @@
     <div class="text-center pt-3 mb-4">
         <h1 class="h2 fw-bold mb-0">
             <i class="bi {{ game.icon }} me-2"></i>{{ game.title }}
+            <button type="button"
+                    class="btn btn-link text-muted p-0 ms-1"
+                    aria-label="How to play"
+                    data-bs-toggle="tooltip"
+                    data-bs-placement="bottom"
+                    data-bs-title="{{ game.rules }}">
+                <i class="bi bi-question-circle"></i>
+            </button>
         </h1>
         <small class="text-muted">
             {{ date|date:"l, F j, Y" }} ·
             <a href="{% url 'puzzles_and_games:archive' game.name %}">Archive</a>
         </small>
-        <p class="text-muted small mt-2 mx-auto" style="max-width: 40rem">{{ game.rules }}</p>
     </div>
     {% if puzzle %}
         {% htmx_component game puzzle=puzzle %}

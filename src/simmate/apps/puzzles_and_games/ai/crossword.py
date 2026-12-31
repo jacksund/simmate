@@ -23,13 +23,14 @@ TOPICS = [
 ]
 
 INSTRUCTIONS = """
-Write the words and clues of a small crossword for a daily science game played
+Write the words and clues of a crossword for a daily science game played
 by chemists and materials scientists. The topic is "{topic}".
 
-- Give 25 single words that fit the topic, each 3 to 10 letters long. Do not use
-  phrases, abbreviations, numbers, or hyphens.
-- Favor short words (4 to 7 letters) with common letters, so that they are easy
-  to interlock.
+- Give {nwords} single words that fit the topic, each {min_length} to {max_length}
+  letters long. Do not use phrases, abbreviations, numbers, or hyphens.
+- Most words should be {usual_length} letters long with common letters, so that they
+  are easy to interlock. Include a few longer ones too.
+- Do not give two forms of the same word (such as "ion" and "ions").
 - Give each word a short, clever, and accurate clue (under 80 characters) that
   does not contain the word itself.
 - Give the puzzle a short and fun title.
@@ -57,31 +58,52 @@ SCHEMA = {
     "required": ["title", "entries"],
 }
 
-MAX_SIZE = 11
+SIZES = {
+    "mini": {
+        "max_size": 9,
+        "min_words": 12,
+        "max_words": 16,
+        # the rest are only for the llm's instructions and checking its words
+        "nwords": 80,
+        "min_length": 3,
+        "max_length": 9,
+        "usual_length": "3 to 6",
+    },
+    "midi": {
+        "max_size": 13,
+        "min_words": 16,
+        "max_words": 24,
+        "nwords": 100,
+        "min_length": 5,
+        "max_length": 11,
+        "usual_length": "5 to 7",
+    },
+}
 """
-The most rows or columns that a grid can have.
+The settings for each size of crossword. `max_size` is the most rows or columns
+that a grid can have.
 """
 
-MIN_WORDS = 8
 
-MAX_WORDS = 12
-
-
-def write_crossword(recent: list[str]) -> tuple[dict, dict]:
+def write_crossword(recent: list[str], size: str = "mini") -> tuple[dict, dict]:
     """
     Has the llm write words and clues, and then builds a grid from them.
 
     Args:
         recent: The words of recent puzzles, which should not be repeated.
+        size: One of the `SIZES`.
 
     Returns:
-        The content and solution of a "Mini Crossword" puzzle.
+        The content and solution of a crossword puzzle.
 
     Raises:
         ValueError: if the llm's response can't be used.
     """
+    config = SIZES[size]
     draft = ask_llm(
-        INSTRUCTIONS.format(topic=random.choice(TOPICS), recent=json.dumps(recent)),
+        INSTRUCTIONS.format(
+            topic=random.choice(TOPICS), recent=json.dumps(recent), **config
+        ),
         SCHEMA,
     )
     clues = {}
@@ -90,46 +112,47 @@ def write_crossword(recent: list[str]) -> tuple[dict, dict]:
         is_usable = (
             word.isascii()
             and word.isalpha()
-            and 3 <= len(word) <= 10
+            and config["min_length"] <= len(word) <= config["max_length"]
             and word not in entry["clue"].upper()
             and word not in recent
         )
         if is_usable:
             clues[word] = entry["clue"]
-    return build_crossword(draft["title"], clues)
+    return build_crossword(draft["title"], clues, size)
 
 
 def build_crossword(
     title: str,
     clues: dict[str, str],
-    ntries: int = 200,
+    size: str = "mini",
+    ntries: int = 2000,
 ) -> tuple[dict, dict]:
     """
     Builds an interlocking grid from a list of words. Many random layouts are
-    made, and the one with the most words (and then most crossings) is kept.
+    made, and the most tightly packed one is kept.
 
     Args:
         title: The title of the puzzle.
         clues: The clue for each (uppercase) word. Not all words will be used.
+        size: One of the `SIZES`.
         ntries: How many layouts to try.
 
     Returns:
-        The content and solution of a "Mini Crossword" puzzle.
+        The content and solution of a crossword puzzle.
 
     Raises:
         ValueError: if too few words fit together.
     """
-    layouts = [_get_random_layout(list(clues)) for _ in range(ntries)]
-    # letters are shared at crossings, so fewer cells means more crossings
-    placements = max(
-        layouts,
-        key=lambda layout: (
-            len(layout),
-            sum(len(word) for word, *_ in layout) - len(_get_letters(layout)),
-        ),
-    )
-    if len(placements) < MIN_WORDS:
-        raise ValueError(f"Only {len(placements)} words fit in the crossword")
+    max_size, min_words, max_words = [
+        SIZES[size][key] for key in ["max_size", "min_words", "max_words"]
+    ]
+    layouts = [
+        _get_random_layout(list(clues), max_size, max_words) for _ in range(ntries)
+    ]
+    layouts = [layout for layout in layouts if len(layout) >= min_words]
+    if not layouts:
+        raise ValueError(f"Fewer than {min_words} words fit in the crossword")
+    placements = max(layouts, key=_get_density)
 
     # shift the grid so that it starts from row 0 and column 0
     letters = _get_letters(placements)
@@ -190,79 +213,139 @@ def _get_letters(placements: list[tuple]) -> dict[tuple[int, int], str]:
     return letters
 
 
-def _get_random_layout(words: list[str]) -> list[tuple[str, int, int, bool]]:
+def _get_density(placements: list[tuple]) -> float:
     """
-    Places words one at a time (in a random order) wherever they cross the most
-    words. Words that don't fit are skipped.
+    Scores how tightly words are packed, from 0 to 2. This is the fraction of
+    letters that are in two words plus the fraction of the grid that is filled.
+    """
+    letters = _get_letters(placements)
+    ncrossings = sum(len(word) for word, *_ in placements) - len(letters)
+    rows, columns = zip(*letters)
+    area = (max(rows) - min(rows) + 1) * (max(columns) - min(columns) + 1)
+    return ncrossings / len(letters) + len(letters) / area
+
+
+def _get_random_layout(
+    words: list[str],
+    max_size: int,
+    max_words: int,
+) -> list[tuple[str, int, int, bool]]:
+    """
+    Places words one at a time wherever they cross the most letters, starting
+    from a random word and position.
 
     Returns:
         The word, row, column, and whether it goes across, for each placed word.
     """
     if not words:
         return []
-    words = random.sample(words, len(words))
-    placements = [(words[0], 0, 0, True)]
-    letters = _get_letters(placements)
+    first = random.choice(words)
+    row = random.randrange(max_size)
+    column = random.randrange(max_size - len(first) + 1)
+    new_placements = [(first, row, column, True)]
+    placements = []
+    letters = {}
     # cells already used by an across word can't be in another one (same for
     # down words)
-    used = {True: set(letters), False: set()}
-    for word in words[1:]:
-        if len(placements) == MAX_WORDS:
-            break
-        options = []
-        for (row, column), letter in letters.items():
-            for i in range(len(word)):
-                if word[i] != letter:
-                    continue
-                for is_across in [True, False]:
-                    start = (row, column - i) if is_across else (row - i, column)
-                    placement = (word, *start, is_across)
-                    ncrossings = _count_crossings(placement, letters, used[is_across])
-                    if ncrossings:
-                        options.append((ncrossings, random.random(), placement))
-        if options:
-            placement = max(options)[-1]
+    used = {True: set(), False: set()}
+    unused_words = set(words)
+    while new_placements:
+        for placement in new_placements:
             placements.append(placement)
             cells = _get_letters([placement])
             letters.update(cells)
             used[placement[-1]].update(cells)
+            # this also drops other forms of the word, like VOLT and VOLTS
+            unused_words = {
+                word
+                for word in unused_words
+                if not word.startswith(placement[0])
+                and not placement[0].startswith(word)
+            }
+
+        options = []
+        for word in unused_words:
+            for (row, column), letter in letters.items():
+                for i in range(len(word)):
+                    if word[i] != letter:
+                        continue
+                    for is_across in [True, False]:
+                        start = (row, column - i) if is_across else (row - i, column)
+                        option = _get_new_placements(
+                            (word, *start, is_across),
+                            letters,
+                            used,
+                            unused_words,
+                            max_size,
+                        )
+                        if not option or len(placements) + len(option) > max_words:
+                            continue
+                        nnew = len(_get_letters(option).keys() - letters.keys())
+                        ncrossings = sum(len(word) for word, *_ in option) - nnew
+                        # new cells have a small penalty, to keep the grid compact
+                        score = ncrossings - 0.15 * nnew + 0.5 * random.random()
+                        options.append((score, option))
+        new_placements = max(options)[-1] if options else []
     return placements
 
 
-def _count_crossings(
+def _get_new_placements(
     placement: tuple[str, int, int, bool],
     letters: dict[tuple[int, int], str],
-    used: set[tuple[int, int]],
-) -> int:
+    used: dict[bool, set[tuple[int, int]]],
+    unused_words: set[str],
+    max_size: int,
+) -> list[tuple[str, int, int, bool]]:
     """
-    Counts how many words a new word would cross. Gives 0 if it can't be placed.
+    Gives all words that are made by placing a new word. When it goes along the
+    side of another word, the letters that now touch must also spell words.
+
+    Returns:
+        The new word and any others that it makes, or an empty list if the word
+        can't be placed.
     """
     word, row, column, is_across = placement
-    cells = _get_letters([placement])
-
-    # the full grid must stay within the size limit
-    for axis in [0, 1]:
-        positions = [cell[axis] for cell in [*letters, *cells]]
-        if max(positions) - min(positions) >= MAX_SIZE:
-            return 0
+    step = (0, 1) if is_across else (1, 0)
+    end = (row + step[0] * (len(word) - 1), column + step[1] * (len(word) - 1))
+    if min(row, column) < 0 or max(end) >= max_size:
+        return []
 
     # the cells right before and after the word must be empty
-    step = (0, 1) if is_across else (1, 0)
     before = (row - step[0], column - step[1])
-    after = (row + step[0] * len(word), column + step[1] * len(word))
+    after = (end[0] + step[0], end[1] + step[1])
     if before in letters or after in letters:
-        return 0
+        return []
 
-    ncrossings = 0
-    for (r, c), letter in cells.items():
+    placements = [placement]
+    for (r, c), letter in _get_letters([placement]).items():
         if (r, c) in letters:
-            if letters[r, c] != letter or (r, c) in used:
-                return 0
-            ncrossings += 1
-        # new letters can't touch the side of another word
-        elif (r + step[1], c + step[0]) in letters or (
-            r - step[1],
-            c - step[0],
-        ) in letters:
-            return 0
-    return ncrossings
+            if letters[r, c] != letter or (r, c) in used[is_across]:
+                return []
+            continue
+
+        # read the letters on both sides of this one, in the other direction
+        side_word = letter
+        start = (r - step[1], c - step[0])
+        while start in letters:
+            if start in used[not is_across]:
+                return []
+            side_word = letters[start] + side_word
+            start = (start[0] - step[1], start[1] - step[0])
+        stop = (r + step[1], c + step[0])
+        while stop in letters:
+            if stop in used[not is_across]:
+                return []
+            side_word += letters[stop]
+            stop = (stop[0] + step[1], stop[1] + step[0])
+        if len(side_word) == 1:
+            continue
+        # forms of the same word can't be used together
+        if side_word not in unused_words or any(
+            side_word.startswith(other) or other.startswith(side_word)
+            for other, *_ in placements
+        ):
+            return []
+        placements.append(
+            (side_word, start[0] + step[1], start[1] + step[0], not is_across)
+        )
+    return placements

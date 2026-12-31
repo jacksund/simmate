@@ -20,6 +20,11 @@ class MiniCrosswordComponent(GameComponent):
     script = "puzzles_and_games/crossword.js"
     uses_ai = True
 
+    size = "mini"
+    """
+    One of the crossword `SIZES`.
+    """
+
     # `letters` maps each cell ("row-column") to the letter typed in, and
     # `wrong_letters` has every "row-column-letter" that a check found
     initial_state = {"letters": {}, "wrong_letters": []}
@@ -31,7 +36,7 @@ class MiniCrosswordComponent(GameComponent):
             for puzzle in cls._get_recent_puzzles()
             for word in puzzle.solution["words"]
         ]
-        return write_crossword(recent)
+        return write_crossword(recent, cls.size)
 
     def save_letters(self) -> HttpResponse:
         if not self.attempt.is_complete:

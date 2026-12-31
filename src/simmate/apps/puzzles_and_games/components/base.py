@@ -50,6 +50,11 @@ class GameComponent(HtmxComponent):
     (see `schedules.py`), and never while a user waits on a page.
     """
 
+    has_wins: bool = True
+    """
+    Whether the game can be won or lost. Otherwise, it only gives a score.
+    """
+
     initial_state: dict = None
     """
     The `PuzzleAttempt.state` of a player that hasn't made a move yet.

@@ -9,6 +9,7 @@ The `puzzles_and_games` app adds science games to the website, with a new puzzle
 | Game | Goal | Puzzles made by |
 | --- | --- | --- |
 | Mini Crossword | Solve a small crossword with a science theme | LLM |
+| Midi Crossword | Solve a bigger crossword with longer words | LLM |
 | Daily Trivia | Answer five multiple-choice questions | LLM |
 | Who Am I? | Name the scientist, element, or compound from its clues | LLM |
 | Periodic Table Fill | Fill in the missing elements | Element data |
@@ -51,9 +52,25 @@ To make today's puzzles without waiting for the scheduler:
 from simmate.database import connect
 from simmate.apps.puzzles_and_games.schedules import make_upcoming_puzzles
 
-for game in ["mini-crossword", "daily-trivia", "who-am-i"]:
+for game in ["mini-crossword", "midi-crossword", "daily-trivia", "who-am-i"]:
     make_upcoming_puzzles(game)
 ```
+
+--------------------------------------------------------------------------------
+
+## Testing without an LLM
+
+When working on the Mini or Midi Crossword, you can fill in any missing puzzles for today and the next two days with a saved sample. This makes no LLM calls and doesn't need an API key:
+
+``` python
+from simmate.database import connect
+from simmate.apps.puzzles_and_games.schedules import make_upcoming_puzzles
+
+for game in ["mini-crossword", "midi-crossword"]:
+    make_upcoming_puzzles(game, use_sample=True)
+```
+
+Only use this for development, because every day gets the same puzzle. The other LLM games don't have a sample yet.
 
 --------------------------------------------------------------------------------
 

@@ -5,4 +5,7 @@ def ask_llm(prompt: str, schema: dict) -> dict:
     # local import because langchain is an optional dependency (the `chatbot` extra)
     from simmate.apps.chatbot.llm import get_llm
 
-    return get_llm().with_structured_output(schema).invoke(prompt)
+    # json_schema is set because some clients (e.g. Anthropic) otherwise force a
+    # tool call, which newer Claude models reject
+    llm = get_llm().with_structured_output(schema, method="json_schema")
+    return llm.invoke(prompt)

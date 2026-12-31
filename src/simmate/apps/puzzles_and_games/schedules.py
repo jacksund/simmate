@@ -1,4 +1,6 @@
+import json
 from datetime import timedelta
+from pathlib import Path
 
 from django.utils import timezone
 
@@ -10,7 +12,12 @@ from .components import GAMES
 from .models import Puzzle
 
 
-def make_upcoming_puzzles(game_name: str, ndays_ahead: int = 2, max_tries: int = 3):
+def make_upcoming_puzzles(
+    game_name: str,
+    ndays_ahead: int = 2,
+    max_tries: int = 3,
+    use_sample: bool = False,
+):
     """
     Makes any missing puzzles for today and the next few days.
 
@@ -20,14 +27,21 @@ def make_upcoming_puzzles(game_name: str, ndays_ahead: int = 2, max_tries: int =
             down for a while.
         max_tries: How many times to ask the llm for each puzzle, as its
             response can't always be used.
+        use_sample: Whether to use the game's puzzle in `data/samples/` for every
+            missing day instead of asking the llm. This is only for testing.
     """
-    if not settings.chatbot.provider:
+    if not use_sample and not settings.chatbot.provider:
         logger.info(f"Skipping '{game_name}' puzzles because no chatbot is configured")
         return
     today = timezone.now().date()
     for days in range(ndays_ahead + 1):
         date = today + timedelta(days=days)
         if Puzzle.objects.filter(game=game_name, date=date).exists():
+            continue
+        if use_sample:
+            file = Path(__file__).parent / "data" / "samples" / f"{game_name}.json"
+            sample = json.loads(file.read_text())
+            Puzzle.objects.create(game=game_name, date=date, **sample)
             continue
         for ntry in range(1, max_tries + 1):
             try:

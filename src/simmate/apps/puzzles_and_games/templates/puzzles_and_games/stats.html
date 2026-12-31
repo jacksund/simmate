@@ -1,4 +1,4 @@
-{# Expects `stats` from `PuzzleAttempt.get_user_stats` #}
+{# Expects `stats` from `PuzzleAttempt.get_user_stats`. The home page has no `component`, and shows wins #}
 <div class="d-flex flex-wrap justify-content-center gap-4 text-center mb-4">
     <div>
         <div class="h4 fw-bold mb-0">
@@ -14,10 +14,12 @@
         <div class="h4 fw-bold mb-0">{{ stats.played }}</div>
         <small class="text-muted">played</small>
     </div>
-    <div>
-        <div class="h4 fw-bold mb-0">{{ stats.won }}</div>
-        <small class="text-muted">won</small>
-    </div>
+    {% if component.has_wins != False %}
+        <div>
+            <div class="h4 fw-bold mb-0">{{ stats.won }}</div>
+            <small class="text-muted">won</small>
+        </div>
+    {% endif %}
     <div>
         <div class="h4 fw-bold mb-0">{{ stats.best_score }}</div>
         <small class="text-muted">best score</small>

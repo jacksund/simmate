@@ -1,46 +1,23 @@
 {% extends "puzzles_and_games/game_base.html" %}
 {% block game %}
+    {% include "htmx/input_elements/periodic_table_style.html" %}
     <style>
-        .fill-table {
-            display: grid;
-            grid-template-columns: repeat(18, minmax(0, 1fr));
-            grid-template-rows: repeat(7, auto) 0.5rem repeat(2, auto);
-            gap: 2px;
+        button > .enumber {
+            display: block;
         }
-
-        .fill-cell {
-            aspect-ratio: 1;
-            padding: 0;
-            border: 1px solid gray;
-            border-radius: 4px;
-            color: black;
-            font-weight: bold;
-            font-size: clamp(0.45rem, 1.4vw, 1rem);
-            line-height: 1.1;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-        }
-
-        .fill-cell small {
-            font-size: 60%;
-            font-weight: normal;
-        }
-
-        .fill-s { background-color: lightpink; }
-        .fill-p { background-color: lightyellow; }
-        .fill-d { background-color: lightblue; }
-        .fill-f { background-color: lightgreen; }
 
         .fill-blank {
-            background-color: white;
-            border: 2px dashed gray;
+            background-color: #ffc107;
+            border: 2px solid black;
         }
 
-        .fill-selected {
-            background-color: black;
-            color: white;
+        /* fade the other elements so that the blanks stand out */
+        .fill-given {
+            opacity: 0.6;
+        }
+
+        .periodic-table-input .selected {
+            outline: 3px solid #ffc107;
         }
 
         .fill-correct {
@@ -52,33 +29,92 @@
             background-color: firebrick;
             color: white;
         }
+
+        /* Fill the gap over groups 3-12. Each cell is 5.4% of a row, and rows are
+        24px wider than their parent. Phones are too small for this, so the panel
+        stays above the table there */
+        @media (min-width: 768px) {
+            .fill-panel {
+                position: absolute;
+                top: 0.75rem;
+                left: calc((100% + 24px) * 0.108 - 12px);
+                width: calc((100% + 24px) * 0.54);
+            }
+        }
     </style>
-    <h2 class="h5 text-center">{{ content.theme }}</h2>
-    {% include "htmx/partials/action_alert.html" %}
-    {% if not attempt.is_complete %}
-        <p class="text-center text-muted small mb-2">
-            Element <strong>{{ component.selected_number }}</strong> · {{ nleft }} left · {{ attempt.score }} points
-        </p>
-        {% include "puzzles_and_games/guess_input.html" with placeholder="Element name or symbol..." %}
-    {% endif %}
-    <div class="fill-table mb-3">
-        {% for cell in cells %}
-            {% if cell.status == "blank" %}
-                <button type="button"
-                        class="fill-cell fill-blank {% if cell.number == component.selected_number %}fill-selected{% endif %}"
-                        style="grid-row: {{ cell.row }};
-                               grid-column: {{ cell.column }}"
-                        aria-label="Element {{ cell.number }}"
-                        {% htmx_post method_name="select_cell" trigger="click" method_kwargs=cell.select_kwargs %}>
-                    <small>{{ cell.number }}</small>{{ cell.symbol }}
-                </button>
-            {% else %}
-                <div class="fill-cell {% if cell.status == 'given' %}fill-{{ cell.block }}{% else %}fill-{{ cell.status }}{% endif %}"
-                     style="grid-row: {{ cell.row }};
-                            grid-column: {{ cell.column }}">
-                    <small>{{ cell.number }}</small>{{ cell.symbol }}
-                </div>
+    <div class="d-flex flex-wrap justify-content-center gap-4 text-center mb-3">
+        <div>
+            <div class="h4 fw-bold mb-0">{{ nleft }}</div>
+            <small class="text-muted">remaining</small>
+        </div>
+        <div>
+            <div class="h4 fw-bold mb-0 text-success">{{ ncorrect }}</div>
+            <small class="text-muted">correct</small>
+        </div>
+        <div>
+            <div class="h4 fw-bold mb-0 text-danger">{{ nwrong }}</div>
+            <small class="text-muted">wrong</small>
+        </div>
+    </div>
+    <div class="container p-4 periodic-table-input">
+        {% for row in rows %}
+            {# the first three rows have a large gap in the middle, which fits the guess box #}
+            {% if forloop.first %}
+                <div class="position-relative">
+                    <div class="fill-panel">
+                        {% if not attempt.is_complete %}
+                            {% if component.selected_number %}
+                                {% include "puzzles_and_games/guess_input.html" with placeholder="Element name or symbol..." %}
+                                {% if suggestions %}
+                                    <div class="text-center mb-3">
+                                        Did you mean
+                                        {% for suggestion in suggestions %}
+                                            <button type="button"
+                                                    class="btn btn-sm btn-outline-primary"
+                                                    {% htmx_post method_name="confirm_guess" trigger="click" method_kwargs=suggestion.kwargs %}>
+                                                {{ suggestion.name }}
+                                            </button>
+                                        {% endfor %}
+                                    </div>
+                                {% endif %}
+                            {% else %}
+                                <p class="text-center text-muted">Select a highlighted cell to start</p>
+                            {% endif %}
+                        {% endif %}
+                        {% include "htmx/partials/action_alert.html" %}
+                    </div>
             {% endif %}
+            {# a gap above the lanthanides and actinides #}
+            {% if forloop.counter == 8 %}
+                <div class="row" style="padding: 0.6%;"></div>
+            {% endif %}
+            <div class="row" style="flex-wrap: nowrap;">
+                {% for cell in row %}
+                    {% if not cell %}
+                        <div class="element-empty"></div>
+                    {% elif cell.status == "range" %}
+                        <div class="element-placeholder {{ cell.category }} fill-given">
+                            <div class="enumber d-none d-md-block">{{ cell.number }}</div>
+                        </div>
+                    {% elif cell.status == "blank" %}
+                        <button type="button"
+                                class="element-filled {% if cell.number == component.selected_number %}selected{% else %}fill-blank{% endif %}"
+                                aria-label="Element {{ cell.number }}"
+                                {% htmx_post method_name="select_cell" trigger="click" method_kwargs=cell.select_kwargs %}>
+                            <span class="enumber">{{ cell.number }}</span>
+                            <span class="symbol d-none d-md-block">?</span>
+                            <span class="name d-none d-lg-block">&nbsp;</span>
+                        </button>
+                    {% else %}
+                        <div class="element-placeholder {% if cell.status == 'given' %}{{ cell.category }} fill-given{% else %}fill-{{ cell.status }}{% endif %}">
+                            <div class="enumber">{{ cell.number }}</div>
+                            <div class="symbol d-none d-md-block">{{ cell.symbol }}</div>
+                            <div class="name d-none d-lg-block text-truncate">{{ cell.name }}</div>
+                        </div>
+                    {% endif %}
+                {% endfor %}
+            </div>
+            {% if forloop.counter == 3 %}</div>{% endif %}
         {% endfor %}
     </div>
 {% endblock %}

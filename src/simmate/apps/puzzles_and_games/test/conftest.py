@@ -1,9 +1,12 @@
+import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from django.contrib.auth.models import AnonymousUser, User
 from django.utils import timezone
 
+from simmate.apps.puzzles_and_games import data
 from simmate.apps.puzzles_and_games.ai.crossword import build_crossword
 from simmate.apps.puzzles_and_games.components import GAMES
 from simmate.apps.puzzles_and_games.models import Puzzle
@@ -29,6 +32,26 @@ LAB_WORDS = [
     "DROPPER",
     "TUBE",
     "CLAMP",
+    "STAND",
+    "RING",
+    "STIR",
+    "HEAT",
+    "TEST",
+    "LASER",
+    "LENS",
+    "SENSOR",
+    "TIMER",
+    "RACK",
+    "SINK",
+    "ACID",
+    "BASE",
+    "SALT",
+    "NOTES",
+    "TRAP",
+    "PUMP",
+    "LATEX",
+    "METER",
+    "DISH",
 ]
 
 
@@ -39,15 +62,23 @@ def user(client, db) -> User:
     return user
 
 
+@pytest.fixture(scope="session")
+def lab_crossword() -> tuple[dict, dict]:
+    # only made once because it is slow. Few layouts have enough words, so a low
+    # `ntries` would make the tests flaky.
+    return build_crossword("Lab", {word: "a clue" for word in LAB_WORDS}, ntries=800)
+
+
 @pytest.fixture
-def ai_puzzles(db):
+def ai_puzzles(db, lab_crossword):
     """
     Today's puzzles for the games that normally need an llm.
     """
+    samples_dir = Path(data.__file__).parent / "samples"
+    midi_sample = json.loads((samples_dir / "midi-crossword.json").read_text())
     puzzles = {
-        "mini-crossword": build_crossword(
-            "Lab", {word: "a clue" for word in LAB_WORDS}, ntries=50
-        ),
+        "mini-crossword": lab_crossword,
+        "midi-crossword": (midi_sample["content"], midi_sample["solution"]),
         "daily-trivia": (
             {"questions": [{"question": "Q?", "options": list("abcd")}] * 5},
             {"answers": [{"index": 2, "explanation": "HIDDEN-SECRET"}] * 5},

@@ -1,0 +1,302 @@
+{
+  "content": {
+    "title": "Charged Up",
+    "grid": [
+      [
+        null,
+        1,
+        "",
+        "",
+        2,
+        "",
+        3,
+        null,
+        null
+      ],
+      [
+        null,
+        "",
+        null,
+        null,
+        "",
+        null,
+        4,
+        "",
+        ""
+      ],
+      [
+        5,
+        "",
+        "",
+        6,
+        "",
+        null,
+        "",
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        "",
+        null,
+        null,
+        "",
+        null,
+        null
+      ],
+      [
+        7,
+        "",
+        8,
+        "",
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        "",
+        null,
+        "",
+        null,
+        null,
+        9,
+        "",
+        "",
+        10
+      ],
+      [
+        "",
+        null,
+        11,
+        "",
+        "",
+        "",
+        null,
+        null,
+        ""
+      ],
+      [
+        "",
+        null,
+        null,
+        null,
+        null,
+        12,
+        "",
+        "",
+        ""
+      ],
+      [
+        null,
+        null,
+        13,
+        "",
+        "",
+        "",
+        null,
+        null,
+        null
+      ]
+    ],
+    "entries": [
+      {
+        "number": 1,
+        "direction": "across",
+        "row": 0,
+        "column": 1,
+        "length": 6,
+        "clue": "Type of electricity from rubbing a balloon"
+      },
+      {
+        "number": 1,
+        "direction": "down",
+        "row": 0,
+        "column": 1,
+        "length": 3,
+        "clue": "Power source for photovoltaics"
+      },
+      {
+        "number": 2,
+        "direction": "down",
+        "row": 0,
+        "column": 4,
+        "length": 3,
+        "clue": "Sn, or a type of can"
+      },
+      {
+        "number": 3,
+        "direction": "down",
+        "row": 0,
+        "column": 6,
+        "length": 4,
+        "clue": "Black fossil fuel burned in power plants"
+      },
+      {
+        "number": 4,
+        "direction": "across",
+        "row": 1,
+        "column": 6,
+        "length": 3,
+        "clue": "Unit of resistance"
+      },
+      {
+        "number": 5,
+        "direction": "across",
+        "row": 2,
+        "column": 0,
+        "length": 5,
+        "clue": "It carries a negative charge"
+      },
+      {
+        "number": 6,
+        "direction": "down",
+        "row": 2,
+        "column": 3,
+        "length": 3,
+        "clue": "Crude fossil fuel"
+      },
+      {
+        "number": 7,
+        "direction": "across",
+        "row": 4,
+        "column": 0,
+        "length": 4,
+        "clue": "Thin metal sheet used to collect current"
+      },
+      {
+        "number": 7,
+        "direction": "down",
+        "row": 4,
+        "column": 0,
+        "length": 4,
+        "clue": "Hydrogen, to a certain type of cell"
+      },
+      {
+        "number": 8,
+        "direction": "down",
+        "row": 4,
+        "column": 2,
+        "length": 3,
+        "clue": "Charged atom shuttling between electrodes"
+      },
+      {
+        "number": 9,
+        "direction": "down",
+        "row": 5,
+        "column": 5,
+        "length": 4,
+        "clue": "What an old battery may do in a drawer"
+      },
+      {
+        "number": 9,
+        "direction": "across",
+        "row": 5,
+        "column": 5,
+        "length": 4,
+        "clue": "Device that draws power from a circuit"
+      },
+      {
+        "number": 10,
+        "direction": "down",
+        "row": 5,
+        "column": 8,
+        "length": 3,
+        "clue": "Wall behind hydroelectric power"
+      },
+      {
+        "number": 11,
+        "direction": "across",
+        "row": 6,
+        "column": 2,
+        "length": 4,
+        "clue": "Point where circuit branches meet"
+      },
+      {
+        "number": 12,
+        "direction": "across",
+        "row": 7,
+        "column": 5,
+        "length": 4,
+        "clue": "It becomes an ion by losing an electron"
+      },
+      {
+        "number": 13,
+        "direction": "across",
+        "row": 8,
+        "column": 2,
+        "length": 4,
+        "clue": "Group of cells in an electric car"
+      }
+    ]
+  },
+  "solution": {
+    "letters": {
+      "0-1": "S",
+      "0-2": "T",
+      "0-3": "A",
+      "0-4": "T",
+      "0-5": "I",
+      "0-6": "C",
+      "1-4": "I",
+      "2-4": "N",
+      "1-1": "U",
+      "2-1": "N",
+      "2-0": "A",
+      "2-2": "I",
+      "2-3": "O",
+      "3-3": "I",
+      "4-3": "L",
+      "4-0": "F",
+      "4-1": "O",
+      "4-2": "I",
+      "5-2": "O",
+      "6-2": "N",
+      "1-6": "O",
+      "2-6": "A",
+      "3-6": "L",
+      "5-0": "U",
+      "6-0": "E",
+      "7-0": "L",
+      "1-7": "H",
+      "1-8": "M",
+      "6-3": "O",
+      "6-4": "D",
+      "6-5": "E",
+      "5-5": "L",
+      "7-5": "A",
+      "8-5": "K",
+      "7-6": "T",
+      "7-7": "O",
+      "7-8": "M",
+      "5-8": "D",
+      "6-8": "A",
+      "5-6": "O",
+      "5-7": "A",
+      "8-2": "P",
+      "8-3": "A",
+      "8-4": "C"
+    },
+    "words": [
+      "STATIC",
+      "TIN",
+      "SUN",
+      "ANION",
+      "OIL",
+      "FOIL",
+      "ION",
+      "COAL",
+      "FUEL",
+      "OHM",
+      "NODE",
+      "LEAK",
+      "ATOM",
+      "DAM",
+      "LOAD",
+      "PACK"
+    ]
+  }
+}

@@ -52,7 +52,8 @@ class PuzzleAttempt(DatabaseTable):
 
     is_won = table_column.BooleanField(default=False)
     """
-    Whether the player met the game's goal, such as finding the answer.
+    Whether the player met the game's goal, such as finding the answer. This is
+    always False for games that only give a score.
     """
 
     is_on_time = table_column.BooleanField(default=False)

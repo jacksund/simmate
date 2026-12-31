@@ -21,7 +21,7 @@ class HigherOrLowerComponent(GameComponent):
     initial_state = {"picks": []}
 
     properties = {
-        "density": ("density as a solid", "kg/m³"),
+        "density": ("density as a solid", "kg/m3"),
         "melting_point": ("melting point", "K"),
         "boiling_point": ("boiling point", "K"),
         "electronegativity": ("electronegativity", ""),
