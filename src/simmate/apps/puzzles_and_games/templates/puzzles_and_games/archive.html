@@ -1,0 +1,25 @@
+{% extends "core/site_base.html" %}
+{% block tabtitle %}{{ game.title }} Archive - Simmate{% endblock %}
+{% block body %}
+    <div class="mx-auto" style="max-width: 40rem">
+        <div class="text-center pt-3 mb-4">
+            <h1 class="h2 fw-bold mb-0">{{ game.title }} Archive</h1>
+            <small class="text-muted">Past puzzles don't count toward streaks or leaderboards.</small>
+        </div>
+        <div class="list-group mb-4">
+            {% for entry in puzzles %}
+                <a href="{% url 'puzzles_and_games:play-date' game.name entry.date %}"
+                   class="list-group-item list-group-item-action d-flex justify-content-between">
+                    <span>{{ entry.date }}</span>
+                    {% if entry.attempt.finished_at %}
+                        <span class="badge bg-success-subtle text-success">{{ entry.attempt.score }} points</span>
+                    {% elif entry.attempt %}
+                        <span class="badge bg-warning-subtle text-warning">Started</span>
+                    {% endif %}
+                </a>
+            {% empty %}
+                <div class="list-group-item text-center text-muted py-4">No puzzles have been made yet.</div>
+            {% endfor %}
+        </div>
+    </div>
+{% endblock %}

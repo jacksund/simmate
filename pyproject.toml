@@ -75,7 +75,7 @@ dev = [
     "coverage>=7.13.4,<8.0.0",
     # Formatting & Linting
     "ruff>=0.17.0,<0.18.0",
-    "djlint>=1.36.4,<2.0.0",
+    "djlint>=1.36.4,<2.0.0,!=1.55.7",  # 1.55.7 is missing most wheels + sdist
     # Docs
     "zensical>=0.0.71,<0.1.0",
     # IDE
@@ -95,6 +95,7 @@ baderkit = [
 ]
 chatbot = [
     "langchain>=1.2.10,<2.0.0",
+    "langchain-anthropic>=1.9.3,<2.0.0",
     "langchain-community>=0.4.1,<0.5.0",
     "langchain-experimental>=0.4.1,<0.5.0",
     "langchain-google-genai>=4.2.1,<5.0.0",

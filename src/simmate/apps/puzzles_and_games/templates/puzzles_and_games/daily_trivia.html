@@ -1,0 +1,31 @@
+{% extends "puzzles_and_games/game_base.html" %}
+{% block game %}
+    <div class="mx-auto" style="max-width: 40rem">
+        {% for result in results %}
+            <div class="card border-light-subtle shadow-sm mb-3">
+                <div class="card-body small">
+                    <p class="fw-semibold mb-1">{{ forloop.counter }}. {{ result.question }}</p>
+                    {% if result.is_correct %}
+                        <p class="text-success mb-1">
+                            <i class="bi bi-check-circle"></i> {{ result.answer }}
+                        </p>
+                    {% else %}
+                        <p class="text-danger mb-1">
+                            <i class="bi bi-x-circle"></i> {{ result.pick }}. The answer is <strong>{{ result.answer }}</strong>.
+                        </p>
+                    {% endif %}
+                    <p class="text-muted mb-0">{{ result.explanation }}</p>
+                </div>
+            </div>
+        {% endfor %}
+        {% if not attempt.is_complete %}
+            <p class="text-center text-muted small mb-1">Question {{ index|add:1 }} of {{ content.questions|length }}</p>
+            <h2 class="h5 text-center mb-3">{{ question.question }}</h2>
+            <div class="d-grid gap-2">
+                {% for option in question.options %}
+                    {% htmx_button method_name="submit_pick" label=option theme="outline-primary" grouped=True index=index pick=forloop.counter0 %}
+                {% endfor %}
+            </div>
+        {% endif %}
+    </div>
+{% endblock %}

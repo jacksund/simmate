@@ -172,6 +172,7 @@ class SimmateSettings:
                 "simmate.apps.configs.PpdbConfig",
                 "simmate.apps.configs.PriceCatalogConfig",
                 "simmate.apps.configs.PubchemConfig",
+                "simmate.apps.configs.PuzzlesAndGamesConfig",
                 "simmate.apps.configs.QuantumEspressoConfig",
                 "simmate.apps.configs.VaspConfig",
             ],
