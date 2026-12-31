@@ -75,7 +75,7 @@ dev = [
     "coverage>=7.13.4,<8.0.0",
     # Formatting & Linting
     "ruff>=0.17.0,<0.18.0",
-    "djlint>=1.36.4,<2.0.0",
+    "djlint>=1.36.4,<2.0.0,!=1.55.7",  # 1.55.7 is missing most wheels + sdist
     # Docs
     "zensical>=0.0.71,<0.1.0",
     # IDE
